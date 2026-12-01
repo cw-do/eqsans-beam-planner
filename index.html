@@ -223,7 +223,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 let cycleName = localStorage.getItem('eqsans-planner:last') || '2027A';
-let C, S, cards, byId, firstFullP, selected = null, drag = null, filter = '', hidePlaced = false;
+let C, S, cards, byId, firstFullP, selected = null, drag = null, filter = '', hidePlaced = false, addOpen = false;
 
 function stateKey() { return 'eqsans-planner:' + cycleName; }
 function blankState() { return { placements: {}, edits: {}, extras: [], away: {}, reserve: 7 }; }
@@ -528,7 +528,21 @@ function renderTray() {
   const show = c => (!hidePlaced || S.placements[c.id] == null) &&
     (!q || [c.ipts, c.pi, c.title, c.se, c.note, c.memo, c.instruments].join(' ').toLowerCase().includes(q));
   let html = `<div class="tools"><input type="search" id="q" placeholder="Search IPTS, PI, equipment" value="${esc(filter)}">
-    <label class="inline"><input type="checkbox" id="hidePlaced" ${hidePlaced ? 'checked' : ''}> Hide placed</label></div>`;
+    <label class="inline"><input type="checkbox" id="hidePlaced" ${hidePlaced ? 'checked' : ''}> Hide placed</label></div>
+    <details class="addform" id="addform" ${addOpen ? 'open' : ''}><summary>Add a proposal or block (carry-over, collaborative, DT, POP, mail-in, calibration …)</summary>
+      <div class="edit" style="margin-top:6px">
+      <label>IPTS</label><input id="nIpts" placeholder="39149.1 (empty for calibration etc.)">
+      <label>PI / label</label><input id="nPi" placeholder="Zhang, Donghui  or  chopper calibration">
+      <label>Title</label><input id="nTitle" placeholder="optional">
+      <label>Days</label><input id="nDays" type="number" step="0.5" min="0.5" value="1">
+      <label>Category</label><select id="nCat">${CAT_ORDER.map(k => `<option value="${k}" ${k === 'carryover' ? 'selected' : ''}>${CAT_LABEL[k]}</option>`).join('')}</select>
+      <label>Type</label><input id="nType" list="typeList" placeholder="DT, IDT, POP, Mail-in, co, gu …">
+      <label>LC</label><select id="nLc"><option value=""></option>${LCS.map(l => `<option>${l}</option>`).join('')}</select>
+      <label>SE</label><input id="nSe" placeholder="Peltier, banjo, tumbler …">
+      <label>Unavail.</label><input id="nUn" placeholder="2/15-3/22, before 2/18">
+      <label>Memo</label><textarea id="nMemo"></textarea></div>
+      <datalist id="typeList"><option>DT</option><option>IDT</option><option>POP</option><option>Mail-in</option><option>co</option><option>gu</option><option>CD</option></datalist>
+      <button class="btn primary" id="nAdd" style="margin-top:6px">Create card</button></details>`;
   for (const cat of CAT_ORDER) {
     const list = cards.filter(c => c.cat === cat);
     if (!list.length && cat !== 'other') continue;
@@ -536,12 +550,6 @@ function renderTray() {
     const pl = list.filter(c => S.placements[c.id] != null).reduce((a, c) => a + (Number(c.days) || 0), 0);
     html += `<h2><input type="color" class="sw" data-fill="${cat}" value="#${CAT_FILL[cat]}" title="Change the colour this category gets in the sheet">${CAT_LABEL[cat]}<small>${pl}/${tot} d</small></h2>`;
     html += list.filter(show).map(cardHTML).join('');
-    if (cat === 'other') html += `<details class="addform"><summary>Add a block (calibration, MP, complementary time …)</summary>
-      <div class="edit" style="margin-top:6px"><label>IPTS</label><input id="nIpts" placeholder="optional">
-      <label>Label</label><input id="nPi" placeholder="chopper calibration">
-      <label>Days</label><input id="nDays" type="number" step="0.5" min="0.5" value="1">
-      <label>Category</label><select id="nCat">${CAT_ORDER.map(k => `<option value="${k}" ${k === 'other' ? 'selected' : ''}>${CAT_LABEL[k]}</option>`).join('')}</select></div>
-      <button class="btn" id="nAdd" style="margin-top:6px">Create card</button></details>`;
   }
   const tray = $('#tray');
   const focusQ = document.activeElement && document.activeElement.id === 'q';
@@ -652,12 +660,18 @@ $('#tray').addEventListener('click', e => {
   if (e.target.closest('[data-unplace]')) { unplace(id); return; }
   if (e.target.closest('[data-delete]')) { S.extras = S.extras.filter(x => x.id !== id); unplace(id); buildCards(); render(); return; }
   if (e.target.id === 'nAdd') {
-    const n = { ipts: $('#nIpts').value.trim(), pi: $('#nPi').value.trim(), days: Number($('#nDays').value) || 1, cat: $('#nCat').value,
-      title: '', lc: '', se: '', note: '', instruments: '', unavail: '', type: '', flags: '', source: 'added in planner' };
+    const v = id => $('#' + id).value.trim();
+    const n = { ipts: v('nIpts'), pi: v('nPi'), title: v('nTitle'), days: Number(v('nDays')) || 1, cat: v('nCat'), type: v('nType'),
+      lc: v('nLc'), se: v('nSe'), unavail: v('nUn'), memo: v('nMemo'), note: '', instruments: '', flags: '',
+      source: 'added in the planner' + (SYNC.who ? ' by ' + SYNC.who : '') + ', ' + new Date().toISOString().slice(0, 10) };
     if (!n.ipts && !n.pi) { toast('Give an IPTS number or a label'); return; }
-    n.id = 'x:' + Date.now(); S.extras.push(n); save(); buildCards(); render(); toast('Card created. Drag it onto the calendar.'); return;
+    if (n.ipts && cards.some(c => c.ipts === n.ipts)) { toast(`IPTS ${n.ipts} already has a card. Search for it in the list.`); return; }
+    n.id = 'x:' + Date.now(); S.extras.push(n); addOpen = false; save(); buildCards(); render();
+    toast(`Card created under ${CAT_LABEL[n.cat]}. Drag it onto the calendar.`); return;
   }
 });
+// 'toggle' does not bubble; listen in the capture phase so the add form stays open across re-renders.
+$('#tray').addEventListener('toggle', e => { if (e.target.id === 'addform') addOpen = e.target.open; }, true);
 $('#tray').addEventListener('change', e => {
   const f = e.target.dataset.f; const cardEl = e.target.closest('.card');
   if (f && cardEl) edit(cardEl.dataset.id, f, e.target.value);
