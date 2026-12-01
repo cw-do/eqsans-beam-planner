@@ -215,8 +215,8 @@ const CAT_LABEL = { carryover: 'Carry-over', general: 'General user', collab: 'C
 // The legend is the team's to set: a colour changed in the tray is kept here and used by the copy.
 let CAT_FILL = {};
 function setFills() {
-  CAT_FILL = Object.assign({ other: 'FFF2CC', review: 'FFFFFF' }, DATA.categoryFill,
-    JSON.parse(localStorage.getItem('eqsans-planner:fills') || '{}'));
+  // Colours are part of the cycle's plan (S.fills), so they reach the sheet with everything else.
+  CAT_FILL = Object.assign({ other: 'FFF2CC', review: 'FFFFFF' }, DATA.categoryFill, (S && S.fills) || {});
 }
 const SHIFT_LIGHT = new Set(['FFFF00', '66CCFF', 'FFFFFF', '00FF00', '']);
 const $ = s => document.querySelector(s);
@@ -315,6 +315,20 @@ function showSetup(msg) {
   p.hidden = false;
 }
 
+/* Until 2026-12-01 a card id was 'category:ipts'; now it is the IPTS alone, so a change of category
+   no longer cuts a card off from its LC, notes and position. Old keys are moved over once. */
+function migrateIds() {
+  const ids = new Set([...C.proposals, ...S.extras].map(p => p.id));
+  let moved = 0;
+  for (const bag of [S.placements, S.edits]) {
+    for (const k of Object.keys(bag)) {
+      if (ids.has(k) || !k.includes(':')) continue;
+      const nk = k.slice(k.indexOf(':') + 1);
+      if (ids.has(nk) && bag[nk] === undefined) { bag[nk] = bag[k]; delete bag[k]; moved++; }
+    }
+  }
+  return moved;
+}
 function buildCards() {
   cards = [...C.proposals, ...S.extras].map(p => Object.assign({}, p, S.edits[p.id] || {}));
   byId = Object.fromEntries(cards.map(c => [c.id, c]));
@@ -540,7 +554,13 @@ function setCycle(name) {
   cycleName = name;
   localStorage.setItem('eqsans-planner:last', name);
   C = DATA.cycles[name]; S = loadState(); selected = null;
+  // One-time carry-over of colours kept in this browser before they were saved with the plan.
+  const oldFills = localStorage.getItem('eqsans-planner:fills');
+  if (oldFills && !S.fills) { S.fills = JSON.parse(oldFills); localStorage.removeItem('eqsans-planner:fills'); }
+  setFills();
+  const moved = migrateIds();
   buildCards();
+  if (moved) save();
   firstFullP = C.days.findIndex(fullP);
   $('#reserve').value = S.reserve;
   $('#loadRef').hidden = !(C.reference && C.reference.length);
@@ -643,10 +663,8 @@ $('#tray').addEventListener('change', e => {
   if (f && cardEl) edit(cardEl.dataset.id, f, e.target.value);
   if (e.target.id === 'hidePlaced') { hidePlaced = e.target.checked; renderTray(); }
   if (e.target.dataset.fill) {
-    CAT_FILL[e.target.dataset.fill] = e.target.value.slice(1).toUpperCase();
-    const keep = JSON.parse(localStorage.getItem('eqsans-planner:fills') || '{}');
-    keep[e.target.dataset.fill] = CAT_FILL[e.target.dataset.fill];
-    localStorage.setItem('eqsans-planner:fills', JSON.stringify(keep)); render();
+    S.fills = Object.assign(S.fills || {}, { [e.target.dataset.fill]: e.target.value.slice(1).toUpperCase() });
+    setFills(); save(); render();
   }
 });
 $('#tray').addEventListener('input', e => { if (e.target.id === 'q') { filter = e.target.value; renderTray(); } });
@@ -836,7 +854,6 @@ async function start() {
     $('#notice').textContent = 'No schedule loaded yet.';
     return;
   }
-  setFills();
   // planner.html#2026B opens that cycle; #2027A-auto also runs the first-round allocation if nothing is placed.
   const h = location.hash.slice(1).split('-');
   setCycle(DATA.cycles[h[0]] ? h[0] : DATA.cycles[cycleName] ? cycleName : Object.keys(DATA.cycles)[0]);
