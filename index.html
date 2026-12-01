@@ -1,0 +1,846 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EQ-SANS beamtime planner</title>
+<style>
+:root {
+  --paper: #F4F6F7;
+  --sheet: #FFFFFF;
+  --ink: #1B2733;
+  --muted: #5F6C79;
+  --rule: #D5DCE2;
+  --rule-strong: #9AA7B3;
+  --teal: #0B6E79;
+  --teal-soft: #D6ECEE;
+  --bad: #B42318;
+  --bad-soft: #FDE4E1;
+  --warn: #9A4A00;
+  --warn-soft: #FFF0D9;
+  --num: Bahnschrift, "DIN Alternate", "Arial Narrow", "Segoe UI", sans-serif;
+  --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --row: 29px;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font: 13px/1.35 var(--ui); color: var(--ink); background: var(--paper); display: flex; flex-direction: column; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+
+/* top bar */
+header { padding: 8px 14px 6px; background: var(--sheet); border-bottom: 1px solid var(--rule); }
+header .row { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+header .row + .row { margin-top: 6px; }
+header h1 { font: 600 19px var(--ui); margin: 0; letter-spacing: .01em; }
+.lcgrid { display: grid; grid-template-columns: auto repeat(3, 72px); column-gap: 4px; row-gap: 0; align-items: baseline; font-size: 12px; color: var(--muted); }
+.lcgrid .h { font: 600 13px var(--ui); color: var(--ink); text-align: right; }
+.lcgrid .h small { font-weight: 400; color: var(--muted); }
+.lcgrid .v { font: 500 16px var(--num); color: var(--ink); text-align: right; }
+.lcgrid .k { padding-right: 6px; }
+.kpi { font-size: 12px; color: var(--muted); }
+.kpi b { display: block; font: 500 20px var(--num); color: var(--ink); }
+.kpis { display: flex; gap: 22px; margin-left: 28px; }
+.cycles { display: flex; border: 1px solid var(--rule-strong); border-radius: 4px; overflow: hidden; }
+.cycles button { border: 0; background: none; padding: 3px 12px; font-family: var(--num); font-size: 14px; }
+.cycles button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.stats { display: flex; gap: 16px; align-items: baseline; font-size: 12px; color: var(--muted); }
+.stats b { font: 500 16px var(--num); color: var(--ink); margin-right: 3px; }
+.stats .lc b { font-size: 14px; }
+.actions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.btn { border: 1px solid var(--rule-strong); background: var(--sheet); border-radius: 4px; padding: 4px 10px; }
+.btn:hover { border-color: var(--ink); }
+.btn.primary { background: var(--teal); border-color: var(--teal); color: #fff; }
+.btn.primary:hover { background: #085760; }
+label.inline { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); font-size: 12px; }
+label.inline input[type=number] { width: 42px; padding: 1px 3px; border: 1px solid var(--rule); border-radius: 3px; font-family: var(--num); }
+.btn.sync { font-size: 12px; }
+.btn.sync[data-kind="ok"] { border-color: #6BAE8A; color: #1E6B43; }
+.btn.sync[data-kind="busy"] { color: var(--muted); }
+.btn.sync[data-kind="bad"] { border-color: var(--bad); color: var(--bad); background: var(--bad-soft); }
+.panel { margin-top: 8px; padding: 10px 12px; max-width: 560px; margin-left: auto; background: var(--paper); border: 1px solid var(--rule-strong); border-radius: 4px; font-size: 13px; }
+.panel p { margin: 0 0 8px; }
+.panel .edit input { font-size: 13px; padding: 3px 6px; }
+.panel-actions { display: flex; gap: 6px; margin-top: 8px; }
+.notice { padding: 4px 14px; font-size: 12px; color: var(--muted); background: var(--paper); border-bottom: 1px solid var(--rule); }
+
+/* panes */
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(460px, 44%); min-height: 0; }
+.grid-pane { overflow: auto; background: var(--sheet); border-right: 1px solid var(--rule); }
+.tray { overflow: auto; padding: 10px 12px 40px; }
+
+/* calendar grid */
+table { border-collapse: separate; border-spacing: 0; width: 100%; table-layout: fixed; }
+thead tr.letters th { top: 0; height: 18px; padding: 1px 4px; font: 11px var(--num); color: #8A96A2; background: #F4F6F7; border-bottom: 1px solid var(--rule); }
+thead tr:nth-child(2) th { top: 19px; }
+thead th { position: sticky; top: 0; z-index: 2; background: var(--sheet); border-bottom: 1px solid var(--rule-strong); font-weight: 600; font-size: 13px; color: var(--muted); text-align: left; padding: 5px 4px; }
+td { height: var(--row); padding: 0 4px; border-bottom: 1px solid #EEF1F3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+col.c-date { width: 58px; } col.c-dow { width: 42px; } col.c-shift { width: 17px; }
+col.c-ipts { width: 70px; } col.c-pi { width: 150px; } col.c-days { width: 38px; } col.c-type { width: 48px; }
+col.c-lc { width: 38px; } col.c-se { width: 150px; } col.c-note { width: auto; } col.c-away { width: 80px; }
+td.date { font: 15px var(--num); text-align: right; padding-right: 6px; }
+td.dow { color: var(--muted); font-size: 15px; }
+tr.weekend td.date, tr.weekend td.dow { background: #BFDDF5; color: #12406E; }
+tr.holiday td.date, tr.holiday td.dow { background: #F6C4DA; color: #7A0F3D; font-weight: 600; }
+tr.month td { border-top: 2px solid var(--rule-strong); }
+td.shift { padding: 0; border-left: 1px solid #fff; text-align: center; font: 12px var(--num); color: rgba(255,255,255,.9); }
+td.shift.light { color: rgba(0,0,0,.55); }
+tr.reserved td.date { box-shadow: inset 4px 0 0 #9AA7B3; }
+td.ipts { font: 15px var(--num); }
+td.days { font: 15px var(--num); text-align: right; }
+td.blk { cursor: grab; }
+tr.start td.blk { border-top: 1px solid rgba(0,0,0,.18); }
+tr.selected td.blk { box-shadow: inset 0 0 0 9999px rgba(11,110,121,.13); }
+tr.flagged-bad td.ipts { box-shadow: inset 3px 0 0 var(--bad); }
+tr.flagged-warn td.ipts { box-shadow: inset 3px 0 0 #D98A00; }
+td.note { color: var(--muted); }
+td.away { font: 14px var(--num); padding: 0 2px; }
+.away button { border: 0; background: none; padding: 0 3px; color: #C3CBD2; font: inherit; }
+.away button:hover { color: var(--ink); }
+.away button[aria-pressed="true"] { color: #fff; background: var(--bad); border-radius: 2px; }
+tbody tr:hover td.date { text-decoration: underline; }
+/* drop preview */
+tr.ghost td.ipts, tr.ghost td.pi, tr.ghost td.days, tr.ghost td.type, tr.ghost td.lc { background: var(--teal-soft) !important; }
+tr.ghost.g-warn td.ipts, tr.ghost.g-warn td.pi, tr.ghost.g-warn td.days, tr.ghost.g-warn td.type, tr.ghost.g-warn td.lc { background: var(--warn-soft) !important; }
+tr.ghost.g-bad td.ipts, tr.ghost.g-bad td.pi, tr.ghost.g-bad td.days, tr.ghost.g-bad td.type, tr.ghost.g-bad td.lc { background: var(--bad-soft) !important; }
+tr.ghost.g-first td.ipts { box-shadow: inset 0 2px 0 var(--teal); }
+.dropmsg { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: #fff; font-size: 12px; padding: 4px 8px; border-radius: 3px; max-width: 360px; white-space: pre-line; }
+.dropmsg .bad { color: #FFB4AB; } .dropmsg .warn { color: #FFD48A; }
+
+/* tray */
+.tray h2 { font: 600 13px var(--ui); margin: 16px 0 6px; display: flex; align-items: baseline; gap: 8px; }
+.tray h2:first-of-type { margin-top: 4px; }
+.tray h2 .sw { width: 18px; height: 16px; padding: 0; border: 1px solid rgba(0,0,0,.25); border-radius: 2px; align-self: center; background: none; cursor: pointer; }
+.tray h2 .sw::-webkit-color-swatch-wrapper { padding: 0; }
+.tray h2 .sw::-webkit-color-swatch { border: 0; }
+.tray h2 small { font: 12px var(--num); color: var(--muted); font-weight: 400; margin-left: auto; }
+.tools { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.tools input[type=search] { flex: 1; padding: 4px 7px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--sheet); }
+.card { background: var(--sheet); border: 1px solid var(--rule); border-left: 6px solid var(--cat); border-radius: 3px; margin-bottom: 5px; padding: 5px 8px 5px 8px; cursor: grab; }
+.card:hover { border-color: var(--rule-strong); border-left-color: var(--cat); }
+.card.placed { opacity: .55; cursor: default; }
+.card.placed:hover { opacity: .9; }
+.card.sel { outline: 2px solid var(--teal); }
+.card .l1 { display: flex; gap: 8px; align-items: baseline; }
+.card .ipts { font: 15px var(--num); }
+.card .pi { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.card .d { font: 15px var(--num); margin-left: auto; }
+.card .d small { font-size: 11px; color: var(--muted); margin-left: 1px; }
+.card .title { color: #3C4955; font-size: 15px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .memo { font-size: 12px; color: var(--warn); background: var(--warn-soft); padding: 1px 5px; margin-top: 2px; border-radius: 2px; white-space: pre-line; }
+.card .l3 { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; align-items: center; }
+.chip { font-size: 13px; padding: 0 5px; border-radius: 2px; background: #EEF1F3; color: #36424E; }
+.chip.se { background: #E3EEF7; }
+.chip.guess { background: none; border: 1px dashed #9AB7CF; }
+.chip.dev { background: var(--warn-soft); color: var(--warn); }
+.chip.temp { font-family: var(--num); }
+.chip.un { background: var(--bad-soft); color: var(--bad); }
+.chip.un.unknown { background: var(--warn-soft); color: var(--warn); }
+.chip.at { background: var(--ink); color: #fff; cursor: pointer; font-family: var(--num); }
+.lcsel { display: inline-flex; margin-left: auto; border: 1px solid var(--rule); border-radius: 3px; overflow: hidden; }
+.lcsel button { border: 0; background: none; padding: 0 6px; font: 12px var(--num); color: var(--muted); }
+.lcsel button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.card details { margin-top: 3px; font-size: 15px; }
+.card summary { color: var(--muted); cursor: pointer; font-size: 15px; }
+.card details .full { margin: 4px 0; color: var(--ink); white-space: normal; }
+.edit { display: grid; grid-template-columns: 92px 1fr; gap: 4px 8px; margin-top: 4px; align-items: center; }
+.edit label { color: var(--muted); font-size: 15px; }
+.edit input, .edit select, .edit textarea { width: 100%; padding: 3px 6px; border: 1px solid var(--rule); border-radius: 3px; background: #fff; font-size: 15px; }
+.edit textarea { min-height: 48px; resize: vertical; }
+.addform { background: var(--sheet); border: 1px dashed var(--rule-strong); border-radius: 3px; padding: 8px; margin-top: 6px; }
+.tray.dropzone { background: var(--teal-soft); }
+.toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 7px 14px; border-radius: 4px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.on { opacity: 1; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } .grid-pane { height: 60vh; } }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <h1>EQ-SANS beamtime planner</h1>
+    <div class="cycles" id="cycles" role="group" aria-label="Cycle"></div>
+    <div class="actions">
+      <button class="btn" id="loadRef" hidden title="Load the blocks that were actually placed in this cycle's tab">Load actual schedule</button>
+      <button class="btn" id="autoBtn" title="Places every unplaced card at the earliest free start: carry-over, then general users by BAC rank, then collaborative, then DT. Alternates are left out. Blocks you placed stay where they are.">Auto-allocate</button>
+      <button class="btn" id="copyCal" title="For a cycle tab that does not exist in the Google Sheet yet. Copies date, weekday, day of month and the three NEC shifts with their colours. In the new tab, click cell B3 and paste (Ctrl+V).">Copy calendar for a new tab</button>
+      <button class="btn primary" id="publishBtn" title="Writes the schedule into this cycle's tab of the Google Sheet: H–O of every day, with the category colours. A tab that does not exist yet is created with the calendar in B–G. Click twice to confirm.">Publish to sheet tab</button>
+      <button class="btn" id="copyBlocks" title="Copies every day's IPTS, PI, Days, Type, LC, Note, SE and LC away, with the category colours. In the Google Sheet cycle tab, click cell H3 and paste (Ctrl+V). The small letters above the calendar columns are the sheet columns they land in.">Copy schedule to sheet</button>
+      <button class="btn" id="exportBtn" title="Download this cycle's plan as a JSON file">Save to file</button>
+      <button class="btn" id="importBtn" title="Load a plan saved with Save to file">Open file</button>
+      <input type="file" id="importFile" accept=".json" hidden>
+      <button class="btn" id="resetBtn" title="Remove every block from the calendar. Card edits and LC away marks stay.">Clear</button>
+    </div>
+  </div>
+  <div class="row">
+    <div id="stats" class="row" style="margin:0"></div>
+    <label class="inline" style="margin-left:auto" title="Days after the first full-production day that are kept free">First week kept free <input type="number" id="reserve" min="0" max="30"> days</label>
+    <button class="btn sync" id="syncBtn" title="Plans are saved to the Google Sheet as you work. Click to set up or change the connection.">Sheet: not connected</button>
+  </div>
+  <div class="panel" id="syncPanel" hidden></div>
+</header>
+<div class="notice" id="notice"></div>
+<main>
+  <div class="grid-pane" id="gridPane">
+    <table>
+      <colgroup><col class="c-date"><col class="c-dow"><col class="c-shift"><col class="c-shift"><col class="c-shift">
+        <col class="c-ipts"><col class="c-pi"><col class="c-days"><col class="c-type"><col class="c-lc"><col class="c-se"><col class="c-note"><col class="c-away"></colgroup>
+      <thead><tr class="letters" title="Google Sheet columns"><th>B</th><th>C</th><th>E</th><th>F</th><th>G</th><th>H</th><th>I</th><th>J</th><th>K</th><th>L</th><th>N</th><th>M</th><th>O</th></tr>
+        <tr><th>Date</th><th></th><th colspan="3" title="The three NEC shifts: owl, day, swing">Beam</th>
+        <th>IPTS</th><th>PI</th><th>Days</th><th>Type</th><th>LC</th><th>SE</th><th>Note</th><th title="LCs who are away that day">LC away</th></tr></thead>
+      <tbody id="grid"></tbody>
+    </table>
+  </div>
+  <aside class="tray" id="tray"></aside>
+</main>
+<div class="dropmsg" id="dropmsg" hidden></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+'use strict';
+/* Where the data comes from. Opened from disk after build_planner_data.py, planner-data.js sets
+   PLANNER_DATA (calendar + cards) and PLANNER_SYNC (sheet endpoint + key). On GitHub Pages neither
+   exists: the page fetches both the data and the plans from the sheet's Apps Script, with the key
+   the user typed once. DEFAULT_URL is filled in by publish_site.py; the key never is. */
+const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbz-cXkLCeZrVhfZVD0d08bM-eZrPpUicvOXPtYYh2kScVN8IkIdjJYMAxdzhnUcwKuutw/exec';
+let DATA = window.PLANNER_DATA || null;
+const LOCAL_SYNC = window.PLANNER_SYNC || {};
+const LCS = ['H', 'D', 'N'];
+const LC_NAME = { H: 'William', D: 'Changwoo', N: 'Gergely' };
+const CAT_ORDER = ['carryover', 'general', 'collab', 'dt', 'alternate', 'review', 'other'];
+const CAT_LABEL = { carryover: 'Carry-over', general: 'General user', collab: 'Collaborative', dt: 'DT / IDT / mail-in',
+  alternate: 'Alternate', review: 'To classify (parked under the 2026B calendar)', other: 'Other (calibration, complementary time …)' };
+// The legend is the team's to set: a colour changed in the tray is kept here and used by the copy.
+let CAT_FILL = {};
+function setFills() {
+  CAT_FILL = Object.assign({ other: 'FFF2CC', review: 'FFFFFF' }, DATA.categoryFill,
+    JSON.parse(localStorage.getItem('eqsans-planner:fills') || '{}'));
+}
+const SHIFT_LIGHT = new Set(['FFFF00', '66CCFF', 'FFFFFF', '00FF00', '']);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let cycleName = localStorage.getItem('eqsans-planner:last') || '2027A';
+let C, S, cards, byId, firstFullP, selected = null, drag = null, filter = '', hidePlaced = false;
+
+function stateKey() { return 'eqsans-planner:' + cycleName; }
+function blankState() { return { placements: {}, edits: {}, extras: [], away: {}, reserve: 7 }; }
+function loadState() {
+  try { return Object.assign(blankState(), JSON.parse(localStorage.getItem(stateKey()) || '{}')); }
+  catch { return blankState(); }
+}
+function save() { localStorage.setItem(stateKey(), JSON.stringify(S)); scheduleSync(); }
+
+/* ---------------- sheet sync (Apps Script web app) ---------------- */
+const SYNC = {
+  url: localStorage.getItem('eqsans-planner:url') || LOCAL_SYNC.url || DEFAULT_URL,
+  key: localStorage.getItem('eqsans-planner:key') || LOCAL_SYNC.key || '',
+  who: localStorage.getItem('eqsans-planner:who') || '',
+  versions: {}, timer: null, busy: false, again: false, conflict: null,
+};
+const syncOn = () => !!(SYNC.url && SYNC.key);
+async function api(body) {
+  // A string body is sent as text/plain: a simple request, so no CORS preflight.
+  const r = await fetch(SYNC.url, { method: 'POST', body: JSON.stringify(Object.assign({ key: SYNC.key }, body)) });
+  const j = await r.json();
+  if (!j.ok && j.error === 'key') throw new Error('the sheet refused the key');
+  return j;
+}
+function syncStatus(text, kind) {
+  const el = $('#syncBtn');
+  el.textContent = text; el.dataset.kind = kind || '';
+}
+function scheduleSync() {
+  if (!syncOn() || !C) return;
+  syncStatus('Saving…', 'busy');
+  clearTimeout(SYNC.timer);
+  SYNC.timer = setTimeout(pushState, 1200);
+}
+async function pushState(force) {
+  if (SYNC.busy) { SYNC.again = true; return; }
+  SYNC.busy = true;
+  const cycle = cycleName, state = S;
+  try {
+    const base = force ? null : (SYNC.versions[cycle] ?? 0);
+    const j = await api({ action: 'save', cycle, state, base, by: SYNC.who });
+    if (j.ok) {
+      SYNC.versions[cycle] = j.version; SYNC.conflict = null;
+      syncStatus('Saved to sheet ' + new Date(j.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), 'ok');
+    } else if (j.conflict) {
+      SYNC.conflict = { cycle, current: j.current };
+      const who = j.current && j.current.savedBy ? ' by ' + j.current.savedBy : '';
+      syncStatus('Not saved: changed on the sheet' + who, 'bad');
+      showConflict();
+    } else throw new Error(j.error || 'save failed');
+  } catch (err) {
+    syncStatus('Not saved: ' + err.message, 'bad');
+  } finally {
+    SYNC.busy = false;
+    if (SYNC.again) { SYNC.again = false; pushState(); }
+  }
+}
+async function pullAll() {
+  // The sheet is the shared copy: its plans replace this browser's.
+  const j = await api({ action: 'load' });
+  if (!j.ok) throw new Error(j.error || 'load failed');
+  for (const [cycle, rec] of Object.entries(j.states || {})) {
+    if (!rec) continue;
+    localStorage.setItem('eqsans-planner:' + cycle, JSON.stringify(rec.state));
+    SYNC.versions[cycle] = rec.version;
+  }
+  return j;
+}
+function showConflict() {
+  const p = $('#syncPanel');
+  const cur = SYNC.conflict.current || {};
+  p.innerHTML = `<p><b>Someone else saved the ${esc(SYNC.conflict.cycle)} plan</b>${cur.savedBy ? ' (' + esc(cur.savedBy) + ')' : ''}
+    at ${cur.savedAt ? esc(new Date(cur.savedAt).toLocaleString()) : 'an unknown time'}, after you opened it.</p>
+    <div class="panel-actions"><button class="btn primary" data-sync="theirs">Load their version</button>
+    <button class="btn" data-sync="mine">Keep mine and overwrite</button></div>`;
+  p.hidden = false;
+}
+function showSetup(msg) {
+  const p = $('#syncPanel');
+  p.innerHTML = `${msg ? `<p>${esc(msg)}</p>` : ''}
+    <div class="edit" style="grid-template-columns:110px 1fr">
+      <label for="sUrl">Sheet endpoint</label><input id="sUrl" value="${esc(SYNC.url)}" placeholder="https://script.google.com/macros/s/…/exec">
+      <label for="sKey">Planner key</label><input id="sKey" type="password" value="${esc(SYNC.key)}" autocomplete="off">
+      <label for="sWho">Your initial</label><input id="sWho" value="${esc(SYNC.who)}" placeholder="H, D, N …" maxlength="12">
+    </div>
+    <div class="panel-actions"><button class="btn primary" data-sync="connect">Connect</button>
+    ${syncOn() ? '<button class="btn" data-sync="disconnect">Work offline</button>' : ''}
+    <button class="btn" data-sync="close">Close</button></div>`;
+  p.hidden = false;
+}
+
+function buildCards() {
+  cards = [...C.proposals, ...S.extras].map(p => Object.assign({}, p, S.edits[p.id] || {}));
+  byId = Object.fromEntries(cards.map(c => [c.id, c]));
+}
+const fullP = d => d.shifts.every(x => x === 'P');
+/* Rule (owner, 2026-12-01): a block may cover a maintenance day, but then it gets one extra day.
+   A day counts as a beam day when at least two of its three shifts are production (IPP counts, PMS/PAA do not). */
+const beamDay = d => d.shifts.filter(x => x === 'P').length >= 2;
+function blockLen(c, s) {
+  const need = Math.max(1, Math.ceil(Number(c.days) || 1));
+  if (c.cat === 'other') return need;   // installs, calibration: they are the maintenance-day work, no +1
+  let n = 0, got = 0;
+  while (got < need && s + n < C.days.length && n < need + 10) { if (s + n >= 0 && beamDay(C.days[s + n])) got++; n++; }
+  return n + (need - got);   // past the cycle end: still report the full length so the range check fires
+}
+const normSE = x => String(x || '').toLowerCase().replace(/[^a-z]/g, '');
+
+/* ---------------- dates and unavailability ---------------- */
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const dayDate = i => new Date(C.days[i].date + 'T12:00:00');
+function md(i) { const d = dayDate(i); return (d.getMonth() + 1) + '/' + d.getDate(); }
+function resolveMD(m, d) {
+  // the year that puts month/day nearest the cycle
+  const a = dayDate(0), b = dayDate(C.days.length - 1), mid = (a.getTime() + b.getTime()) / 2;
+  let best = null;
+  for (const y of [a.getFullYear() - 1, a.getFullYear(), a.getFullYear() + 1]) {
+    const t = new Date(y, m - 1, d, 12);
+    if (!best || Math.abs(t - mid) < Math.abs(best - mid)) best = t;
+  }
+  return best;
+}
+function parseUnavail(text) {
+  // -> { ranges: [[Date, Date]], unknown: [string] }
+  const out = { ranges: [], unknown: [] };
+  if (!text) return out;
+  let t = String(text).replace(/(\d+)\/(\d+)\/(\d+)\/(\d+)/g, '$1/$2-$3/$4').replace(/(\d+)-(\d+)-(\d+)\/(\d+)/g, '$1/$2-$3/$4');
+  const lo = new Date(1900, 0, 1), hi = new Date(2999, 0, 1);
+  for (let tok of t.split(/[;,]/)) {
+    tok = tok.trim();
+    if (!tok || /^none$/i.test(tok)) continue;
+    let m;
+    if ((m = tok.match(/^before\s+(\d+)\/(\d+)$/i))) { const x = resolveMD(+m[1], +m[2]); x.setDate(x.getDate() - 1); out.ranges.push([lo, x]); }
+    else if ((m = tok.match(/^after\s+(\d+)\/(\d+)$/i))) { const x = resolveMD(+m[1], +m[2]); x.setDate(x.getDate() + 1); out.ranges.push([x, hi]); }
+    else if ((m = tok.match(/^(\d+)\/(\d+)\s*-\s*(\d+)\/(\d+)$/))) out.ranges.push([resolveMD(+m[1], +m[2]), resolveMD(+m[3], +m[4])]);
+    else if ((m = tok.match(/^(\d+)\/(\d+)\s*-\s*(\d+)$/))) out.ranges.push([resolveMD(+m[1], +m[2]), resolveMD(+m[1], +m[3])]);
+    else if ((m = tok.match(/^(\d+)\/(\d+)$/))) { const x = resolveMD(+m[1], +m[2]); out.ranges.push([x, x]); }
+    else out.unknown.push(tok);
+  }
+  return out;
+}
+function unavailOn(c, i) {
+  const u = parseUnavail(c.unavail), t = dayDate(i);
+  return u.ranges.some(([a, b]) => t >= new Date(a.getFullYear(), a.getMonth(), a.getDate()) && t <= new Date(b.getFullYear(), b.getMonth(), b.getDate(), 23));
+}
+
+/* ---------------- occupancy and checks ---------------- */
+function occupancy(exceptId) {
+  const occ = new Array(C.days.length).fill(null).map(() => []);
+  for (const [id, s] of Object.entries(S.placements)) {
+    const c = byId[id];
+    if (!c || id === exceptId) continue;
+    for (let k = 0, n = blockLen(c, s); k < n; k++) if (occ[s + k]) occ[s + k].push(id);
+  }
+  return occ;
+}
+function check(c, s) {
+  const bad = [], warn = [], n = blockLen(c, s), occ = occupancy(c.id);
+  if (s < 0 || s + n > C.days.length) { bad.push('runs past the end of the cycle'); return { bad, warn }; }
+  const reserveEnd = firstFullP + (Number(S.reserve) || 0);
+  const dow0 = dayDate(s).getDay(), last = dayDate(s + n - 1).getDay();
+  // Weekend start is hard when the sample environment changes from the block before.
+  if (dow0 === 0 || dow0 === 6) {
+    const prev = s > 0 ? occ[s - 1][0] : null;
+    if (!prev || normSE(byId[prev].se) !== normSE(c.se) || !c.se)
+      warn.push(md(s) + ' weekend start (hard if the SE changes)');
+  }
+  // A Friday start usually runs to Monday morning.
+  if (dow0 === 5 && (last === 5 || last === 6)) warn.push(md(s) + ' Friday start ends before Monday morning');
+  for (let k = 0; k < n; k++) {
+    const i = s + k, d = C.days[i];
+    if (occ[i].length) bad.push(md(i) + ' taken by ' + occ[i].map(x => byId[x].ipts || byId[x].pi).join(', '));
+    if (d.shifts.every(x => x === '')) bad.push(md(i) + ' no beam (downtime)');
+    else if (!beamDay(d)) warn.push(md(i) + ' ' + d.shifts.map(x => x || '·').join('') + ': maintenance, +1 day');
+    if (c.cat !== 'other') {   // calibration and installs belong in the startup week
+      if (i >= firstFullP && i < reserveEnd) warn.push(md(i) + ' in the first week kept free');
+      if (i < firstFullP) bad.push(md(i) + ' before neutron production starts');
+    }
+    if (unavailOn(c, i)) bad.push(md(i) + ' PI unavailable (' + c.unavail + ')');
+    if (c.lc && (S.away[i] || []).includes(c.lc)) bad.push(md(i) + ' LC ' + c.lc + ' away');
+  }
+  return { bad: [...new Set(bad)], warn: [...new Set(warn)] };
+}
+
+/* ---------------- rendering ---------------- */
+function renderCycles() {
+  $('#cycles').innerHTML = Object.keys(DATA.cycles).map(k =>
+    `<button aria-pressed="${k === cycleName}" data-c="${k}">${k}</button>`).join('');
+}
+function renderStats() {
+  const placed = Object.keys(S.placements).filter(id => byId[id]);
+  const lcDays = { H: 0, D: 0, N: 0 }, lcN = { H: 0, D: 0, N: 0 };
+  let gen = 0, genPlaced = 0;
+  for (const c of cards) if (c.cat === 'general') { gen += Number(c.days) || 0; if (S.placements[c.id] != null) genPlaced += Number(c.days) || 0; }
+  for (const id of placed) { const c = byId[id]; if (lcDays[c.lc] != null) { lcDays[c.lc] += Number(c.days) || 0; lcN[c.lc]++; } }
+  const occ = occupancy();
+  const freeP = C.days.filter((d, i) => fullP(d) && !occ[i].length && i >= firstFullP + (Number(S.reserve) || 0)).length;
+  // LC load counts placed blocks only; one table so days and proposals line up per LC.
+  $('#stats').innerHTML =
+    `<div class="lcgrid" aria-label="LC load"><span class="k"></span>${LCS.map(l => `<span class="h">${l} <small>${LC_NAME[l]}</small></span>`).join('')}` +
+    `<span class="k">experiment days</span>${LCS.map(l => `<span class="v">${lcDays[l]}</span>`).join('')}` +
+    `<span class="k">proposals</span>${LCS.map(l => `<span class="v">${lcN[l]}</span>`).join('')}</div>` +
+    `<div class="kpis"><div class="kpi"><b>${genPlaced}/${gen}</b>general-user days placed</div>` +
+    `<div class="kpi"><b>${freeP}</b>free production days left</div></div>`;
+}
+function renderGrid() {
+  const occ = occupancy();
+  const rows = [];
+  for (let i = 0; i < C.days.length; i++) {
+    const d = C.days[i], dt = dayDate(i);
+    const cls = [d.flag, dt.getDate() === 1 ? 'month' : ''];
+    if (i >= firstFullP && i < firstFullP + (Number(S.reserve) || 0)) cls.push('reserved');
+    const shifts = d.shifts.map((x, k) => {
+      const col = d.shiftColors[k] || 'FFFFFF';
+      return `<td class="shift ${SHIFT_LIGHT.has(col) ? 'light' : ''}" style="background:#${col}" title="${x || 'downtime'}">${x === 'P' ? '' : esc(x)}</td>`;
+    }).join('');
+    let blk = '<td class="ipts"></td><td class="pi"></td><td class="days"></td><td class="type"></td><td class="lc"></td><td class="se"></td><td class="note"></td>';
+    const ids = occ[i];
+    if (ids.length) {
+      // When blocks overlap, the selected one is drawn on top so a block just moved never disappears.
+      const id = ids.includes(selected) ? selected : ids[0], c = byId[id], s = S.placements[id], first = s === i;
+      if (first) cls.push('start');
+      if (selected === id) cls.push('selected');
+      const fill = '#' + (CAT_FILL[c.cat] || 'FFFFFF');
+      if (first) {
+        const r = check(c, s);
+        if (r.bad.length) cls.push('flagged-bad'); else if (r.warn.length) cls.push('flagged-warn');
+        const tip = [...r.bad, ...r.warn].join('\n');
+        blk = `<td class="ipts blk" draggable="true" data-id="${id}" data-off="0" style="background:${fill}" title="${esc(tip)}">${esc(c.ipts || c.label || '')}</td>` +
+          `<td class="pi blk" draggable="true" data-id="${id}" data-off="0" style="background:${fill}">${esc(c.pi)}${ids.length > 1 ? ' <b style="color:var(--bad)">+' + (ids.length - 1) + '</b>' : ''}</td>` +
+          `<td class="days blk" draggable="true" data-id="${id}" data-off="0" style="background:${fill}">${esc(c.days)}</td>` +
+          `<td class="type blk" draggable="true" data-id="${id}" data-off="0" style="background:${fill}">${esc(c.type)}</td>` +
+          `<td class="lc blk" draggable="true" data-id="${id}" data-off="0" style="background:${fill}">${esc(c.lc)}</td>` +
+          `<td class="se" title="${esc(c.se)}">${esc(c.se)}</td><td class="note" title="${esc([c.memo, c.note].filter(Boolean).join(' / '))}">${esc(c.sheetNote ?? '')}</td>`;
+      } else {
+        const off = i - s;
+        blk = ['ipts', 'pi', 'days', 'type', 'lc'].map(k => `<td class="${k} blk" draggable="true" data-id="${id}" data-off="${off}" style="background:${fill}">${k === 'pi' && ids.length > 1 ? '<b style="color:var(--bad)">overlap</b>' : ''}</td>`).join('') +
+          '<td class="se"></td><td class="note"></td>';
+      }
+    }
+    const away = (S.away[i] || []);
+    const awayCell = `<td class="away">${LCS.map(l => `<button aria-pressed="${away.includes(l)}" data-away="${l}" title="${LC_NAME[l]} away">${l}</button>`).join('')}</td>`;
+    rows.push(`<tr data-i="${i}" class="${cls.filter(Boolean).join(' ')}"><td class="date">${md(i)}</td><td class="dow">${DOW[dt.getDay()]}</td>${shifts}${blk}${awayCell}</tr>`);
+  }
+  $('#grid').innerHTML = rows.join('');
+}
+function cardHTML(c) {
+  const at = S.placements[c.id];
+  const u = parseUnavail(c.unavail);
+  const inst = (c.instruments || '').split(',').map(x => x.trim()).filter(x => x && x !== 'EQ-SANS');
+  const chips = [
+    at != null ? `<span class="chip at" data-goto="${at}" title="Show in the calendar">${md(at)} ${DOW[dayDate(at).getDay()]}</span>` : '',
+    c.se ? `<span class="chip se ${c.seGuess ? 'guess' : ''}" title="${c.seGuess ? 'No equipment requested; suggested from the temperature range' : 'Requested equipment'}">${esc(c.se)}${c.seGuess && c.se === 'Peltier' ? '?' : ''}</span>` : '',
+    c.temp ? `<span class="chip temp" title="Temperature range in the proposal">${esc(c.temp)}</span>` : '',
+    c.feasibility && !/No Development/.test(c.feasibility) ? `<span class="chip dev" title="${esc(c.feasComment || '')}">${esc(c.feasibility.replace('Feasible: ', ''))}</span>` : '',
+    ...inst.map(x => `<span class="chip">${esc(x)}</span>`),
+    c.unavail && !/^none$/i.test(c.unavail) ? `<span class="chip un ${u.unknown.length ? 'unknown' : ''}" title="${u.unknown.length ? 'Could not read: ' + esc(u.unknown.join(', ')) : 'PI unavailable'}">✕ ${esc(c.unavail)}</span>` : '',
+  ].join('');   // BAC P/Q flags (Y/N, "Awarded on Merit") are not used for scheduling (owner, 2026-12-01)
+  const lcsel = `<span class="lcsel" role="group" aria-label="LC">${LCS.map(l => `<button aria-pressed="${c.lc === l}" data-lc="${l}" title="${LC_NAME[l]}">${l}</button>`).join('')}</span>`;
+  const opts = CAT_ORDER.map(k => `<option value="${k}" ${k === c.cat ? 'selected' : ''}>${CAT_LABEL[k]}</option>`).join('');
+  return `<div class="card ${at != null ? 'placed' : ''} ${selected === c.id ? 'sel' : ''}" style="--cat:#${CAT_FILL[c.cat] === 'FFFFFF' ? 'C3CBD2' : CAT_FILL[c.cat]}" draggable="${at == null}" data-id="${esc(c.id)}">
+    <div class="l1"><span class="ipts">${esc(c.ipts || '—')}</span><span class="pi" title="${esc(c.pi)}">${esc(c.pi)}</span><span class="d">${esc(c.days)}<small>d</small></span></div>
+    ${c.title ? `<div class="title" title="${esc(c.title)}">${esc(c.title)}</div>` : ''}
+    ${c.memo ? `<div class="memo">${esc(c.memo)}</div>` : ''}
+    <div class="l3">${chips}${lcsel}</div>
+    <details><summary>Details / edit</summary>
+      ${c.title ? `<div class="full"><b>${esc(c.title)}</b></div>` : ''}
+      ${c.note ? `<div class="full">${esc(c.note)}</div>` : ''}
+      ${c.feasComment ? `<div class="full"><b>Feasibility:</b> ${esc(c.feasComment)}</div>` : ''}
+      ${c.userEq ? `<div class="full"><b>User equipment:</b> ${esc(c.userEq)}</div>` : ''}
+      <div class="full" style="color:var(--muted)">${esc([c.affiliation, c.rank != null ? 'rank ' + c.rank : '', c.rating != null ? 'rating ' + c.rating : '', c.source].filter(Boolean).join(', '))}</div>
+      <div class="edit">
+        <label>Category</label><select data-f="cat">${opts}</select>
+        <label>Days</label><input data-f="days" type="number" step="0.5" min="0.5" value="${esc(c.days)}">
+        <label>Type</label><input data-f="type" value="${esc(c.type)}">
+        <label>SE</label><input data-f="se" value="${esc(c.se)}" placeholder="peltier, banjo, tumbler …">
+        <label>Unavail.</label><input data-f="unavail" value="${esc(c.unavail)}" placeholder="9/1-9/5, before 2/18">
+        <label>Sheet note</label><input data-f="sheetNote" value="${esc(c.sheetNote ?? '')}" placeholder="Confirmed …">
+        <label>Memo</label><textarea data-f="memo" placeholder="want after Feb18, prefers weekday start …">${esc(c.memo ?? '')}</textarea>
+      </div>
+      ${at != null ? '<button class="btn" data-unplace style="margin-top:5px">Remove from calendar</button>' : ''}
+      ${S.extras.some(x => x.id === c.id) ? '<button class="btn" data-delete style="margin-top:5px">Delete card</button>' : ''}
+    </details>
+  </div>`;
+}
+function renderTray() {
+  const q = filter.toLowerCase();
+  const show = c => (!hidePlaced || S.placements[c.id] == null) &&
+    (!q || [c.ipts, c.pi, c.title, c.se, c.note, c.memo, c.instruments].join(' ').toLowerCase().includes(q));
+  let html = `<div class="tools"><input type="search" id="q" placeholder="Search IPTS, PI, equipment" value="${esc(filter)}">
+    <label class="inline"><input type="checkbox" id="hidePlaced" ${hidePlaced ? 'checked' : ''}> Hide placed</label></div>`;
+  for (const cat of CAT_ORDER) {
+    const list = cards.filter(c => c.cat === cat);
+    if (!list.length && cat !== 'other') continue;
+    const tot = list.reduce((a, c) => a + (Number(c.days) || 0), 0);
+    const pl = list.filter(c => S.placements[c.id] != null).reduce((a, c) => a + (Number(c.days) || 0), 0);
+    html += `<h2><input type="color" class="sw" data-fill="${cat}" value="#${CAT_FILL[cat]}" title="Change the colour this category gets in the sheet">${CAT_LABEL[cat]}<small>${pl}/${tot} d</small></h2>`;
+    html += list.filter(show).map(cardHTML).join('');
+    if (cat === 'other') html += `<details class="addform"><summary>Add a block (calibration, MP, complementary time …)</summary>
+      <div class="edit" style="margin-top:6px"><label>IPTS</label><input id="nIpts" placeholder="optional">
+      <label>Label</label><input id="nPi" placeholder="chopper calibration">
+      <label>Days</label><input id="nDays" type="number" step="0.5" min="0.5" value="1">
+      <label>Category</label><select id="nCat">${CAT_ORDER.map(k => `<option value="${k}" ${k === 'other' ? 'selected' : ''}>${CAT_LABEL[k]}</option>`).join('')}</select></div>
+      <button class="btn" id="nAdd" style="margin-top:6px">Create card</button></details>`;
+  }
+  const tray = $('#tray');
+  const focusQ = document.activeElement && document.activeElement.id === 'q';
+  tray.innerHTML = html;
+  if (focusQ) { const el = $('#q'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+}
+function render() { renderStats(); renderGrid(); renderTray(); }
+
+function setCycle(name) {
+  cycleName = name;
+  localStorage.setItem('eqsans-planner:last', name);
+  C = DATA.cycles[name]; S = loadState(); selected = null;
+  buildCards();
+  firstFullP = C.days.findIndex(fullP);
+  $('#reserve').value = S.reserve;
+  $('#loadRef').hidden = !(C.reference && C.reference.length);
+  $('#notice').textContent = `${C.note}  Calendar ${C.days[0].date} to ${C.days[C.days.length - 1].date}, first full production ${C.days[firstFullP].date}.  Data built ${DATA.built.replace('T', ' ')}.`;
+  renderCycles(); render();
+}
+
+/* ---------------- actions ---------------- */
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2600); }
+function place(id, start) {
+  const c = byId[id]; if (!c) return;
+  start = Math.max(0, Math.min(start, C.days.length - 1));
+  S.placements[id] = start; selected = id; save(); render();
+  const r = check(c, start);
+  if (r.bad.length) toast('Placed, with ' + r.bad.length + ' conflict(s): ' + r.bad[0]);
+}
+function unplace(id) { delete S.placements[id]; if (selected === id) selected = null; save(); render(); }
+function edit(id, field, value) {
+  S.edits[id] = Object.assign(S.edits[id] || {}, { [field]: field === 'days' ? Number(value) : value });
+  const ex = S.extras.find(x => x.id === id); if (ex) ex[field] = field === 'days' ? Number(value) : value;
+  save(); buildCards(); render();
+}
+
+/* drag from tray */
+$('#tray').addEventListener('dragstart', e => {
+  const el = e.target.closest('.card'); if (!el) return;
+  drag = { id: el.dataset.id, off: 0 };
+  e.dataTransfer.setData('text/plain', drag.id); e.dataTransfer.effectAllowed = 'move';
+});
+/* drag a placed block */
+$('#grid').addEventListener('dragstart', e => {
+  const td = e.target.closest('td.blk'); if (!td) return;
+  drag = { id: td.dataset.id, off: Number(td.dataset.off) };
+  e.dataTransfer.setData('text/plain', drag.id); e.dataTransfer.effectAllowed = 'move';
+  $('#tray').classList.add('dropzone');
+});
+document.addEventListener('dragend', () => { drag = null; clearGhost(); $('#tray').classList.remove('dropzone'); });
+let ghostAt = null;
+function clearGhost() {
+  document.querySelectorAll('tr.ghost').forEach(tr => tr.classList.remove('ghost', 'g-warn', 'g-bad', 'g-first'));
+  $('#dropmsg').hidden = true; ghostAt = null;
+}
+$('#grid').addEventListener('dragover', e => {
+  if (!drag) return;
+  const tr = e.target.closest('tr'); if (!tr) return;
+  e.preventDefault();
+  const c = byId[drag.id], s = Number(tr.dataset.i) - drag.off;
+  const m = $('#dropmsg'); m.style.left = (e.clientX + 16) + 'px'; m.style.top = (e.clientY + 12) + 'px';
+  if (ghostAt === s) return;
+  clearGhost(); ghostAt = s;
+  const r = check(c, s), lvl = r.bad.length ? 'g-bad' : r.warn.length ? 'g-warn' : '';
+  for (let k = 0, n = blockLen(c, s); k < n; k++) {
+    const row = document.querySelector(`tr[data-i="${s + k}"]`);
+    if (row) row.classList.add('ghost', ...(lvl ? [lvl] : []), ...(k === 0 ? ['g-first'] : []));
+  }
+  const head = `${c.ipts || c.pi}  ${md(Math.max(0, s))} ${DOW[dayDate(Math.max(0, Math.min(s, C.days.length - 1))).getDay()]} start, ${c.days} d`;
+  m.innerHTML = esc(head) + (r.bad.length ? '\n' + r.bad.slice(0, 4).map(x => `<span class="bad">✕ ${esc(x)}</span>`).join('\n') : '') +
+    (r.warn.length ? '\n' + r.warn.slice(0, 3).map(x => `<span class="warn">! ${esc(x)}</span>`).join('\n') : '');
+  m.hidden = false;
+});
+$('#gridPane').addEventListener('dragleave', e => { if (!e.relatedTarget || !$('#gridPane').contains(e.relatedTarget)) clearGhost(); });
+$('#grid').addEventListener('drop', e => {
+  if (!drag) return; e.preventDefault();
+  const tr = e.target.closest('tr'); if (!tr) return;
+  const id = drag.id, s = Number(tr.dataset.i) - drag.off;
+  clearGhost(); drag = null; place(id, s);
+});
+$('#tray').addEventListener('dragover', e => { if (drag && S.placements[drag.id] != null) e.preventDefault(); });
+$('#tray').addEventListener('drop', e => { if (!drag) return; e.preventDefault(); const id = drag.id; drag = null; clearGhost(); unplace(id); toast('Removed from the calendar'); });
+
+/* clicks */
+$('#grid').addEventListener('click', e => {
+  const b = e.target.closest('button[data-away]');
+  if (b) {
+    const i = Number(b.closest('tr').dataset.i), l = b.dataset.away, a = new Set(S.away[i] || []);
+    a.has(l) ? a.delete(l) : a.add(l); S.away[i] = [...a]; if (!S.away[i].length) delete S.away[i];
+    save(); render(); return;
+  }
+  const td = e.target.closest('td.blk');
+  selected = td ? td.dataset.id : null; render();
+  if (selected) { const card = document.querySelector(`.card[data-id="${CSS.escape(selected)}"]`); if (card) card.scrollIntoView({ block: 'nearest' }); }
+});
+$('#tray').addEventListener('click', e => {
+  const cardEl = e.target.closest('.card'); const id = cardEl && cardEl.dataset.id;
+  const lc = e.target.closest('button[data-lc]');
+  if (lc) { edit(id, 'lc', byId[id].lc === lc.dataset.lc ? '' : lc.dataset.lc); return; }
+  const go = e.target.closest('[data-goto]');
+  if (go) { selected = id; render(); document.querySelector(`tr[data-i="${go.dataset.goto}"]`).scrollIntoView({ block: 'center' }); return; }
+  if (e.target.closest('[data-unplace]')) { unplace(id); return; }
+  if (e.target.closest('[data-delete]')) { S.extras = S.extras.filter(x => x.id !== id); unplace(id); buildCards(); render(); return; }
+  if (e.target.id === 'nAdd') {
+    const n = { ipts: $('#nIpts').value.trim(), pi: $('#nPi').value.trim(), days: Number($('#nDays').value) || 1, cat: $('#nCat').value,
+      title: '', lc: '', se: '', note: '', instruments: '', unavail: '', type: '', flags: '', source: 'added in planner' };
+    if (!n.ipts && !n.pi) { toast('Give an IPTS number or a label'); return; }
+    n.id = 'x:' + Date.now(); S.extras.push(n); save(); buildCards(); render(); toast('Card created. Drag it onto the calendar.'); return;
+  }
+});
+$('#tray').addEventListener('change', e => {
+  const f = e.target.dataset.f; const cardEl = e.target.closest('.card');
+  if (f && cardEl) edit(cardEl.dataset.id, f, e.target.value);
+  if (e.target.id === 'hidePlaced') { hidePlaced = e.target.checked; renderTray(); }
+  if (e.target.dataset.fill) {
+    CAT_FILL[e.target.dataset.fill] = e.target.value.slice(1).toUpperCase();
+    const keep = JSON.parse(localStorage.getItem('eqsans-planner:fills') || '{}');
+    keep[e.target.dataset.fill] = CAT_FILL[e.target.dataset.fill];
+    localStorage.setItem('eqsans-planner:fills', JSON.stringify(keep)); render();
+  }
+});
+$('#tray').addEventListener('input', e => { if (e.target.id === 'q') { filter = e.target.value; renderTray(); } });
+document.addEventListener('keydown', e => {
+  if (!selected || S.placements[selected] == null || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); unplace(selected); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); place(selected, S.placements[selected] + (e.key === 'ArrowDown' ? 1 : -1)); document.querySelector('tr.selected')?.scrollIntoView({ block: 'nearest' }); }
+  if (e.key === 'Escape') { selected = null; render(); }
+});
+$('#cycles').addEventListener('click', e => { const b = e.target.closest('button[data-c]'); if (b) setCycle(b.dataset.c); });
+$('#reserve').addEventListener('change', e => { S.reserve = Number(e.target.value) || 0; save(); render(); });
+
+/* copy to the Google Sheet: text/html keeps the fills, text/plain is the fallback */
+function cellHTML(v, bg) { return `<td${bg ? ` style="background-color:#${bg}"` : ''}>${esc(v)}</td>`; }
+async function copyTable(rowsHtml, rowsTsv, msg) {
+  const html = `<meta charset="utf-8"><table>${rowsHtml.map(r => '<tr>' + r + '</tr>').join('')}</table>`;
+  const tsv = rowsTsv.map(r => r.join('\t')).join('\n');
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([tsv], { type: 'text/plain' }) })]);
+  } catch {
+    const div = document.createElement('div'); div.contentEditable = 'true'; div.innerHTML = html;
+    div.style.position = 'fixed'; div.style.left = '-9999px'; document.body.appendChild(div);
+    const r = document.createRange(); r.selectNodeContents(div); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    document.execCommand('copy'); sel.removeAllRanges(); div.remove();
+  }
+  toast(msg);
+}
+/* The sheet's own layout, one row per day: H-O (IPTS, PI, Days, Type, LC, Note, SE, LC away) with
+   the category fill on H-L, and B-G (date, weekday, day, three shifts). Copy and Publish share it. */
+function sheetBlocks() {
+  const occ = occupancy(), values = [], fills = [];
+  for (let i = 0; i < C.days.length; i++) {
+    const id = occ[i].includes(selected) ? selected : occ[i][0], away = (S.away[i] || []).join(' ');
+    if (!id) { values.push(['', '', '', '', '', '', '', away]); fills.push(new Array(8).fill('')); continue; }
+    const c = byId[id], first = S.placements[id] === i, bg = CAT_FILL[c.cat] === 'FFFFFF' ? '' : CAT_FILL[c.cat];
+    const v = first ? [c.ipts || c.label || '', c.pi, c.daysBlank ? '' : c.days, c.type, c.lc, c.sheetNote ?? '', c.se] : ['', '', '', '', '', '', ''];
+    values.push([...v, away]); fills.push([bg, bg, bg, bg, bg, '', '', '']);
+  }
+  return { values, fills };
+}
+function sheetCalendar() {
+  const values = [], fills = [];
+  for (let i = 0; i < C.days.length; i++) {
+    const d = C.days[i], dt = dayDate(i), dbg = d.flag === 'weekend' ? '8DB4E2' : d.flag === 'holiday' ? 'FF0080' : '';
+    values.push([`${dt.getMonth() + 1}/${dt.getDate()}/${dt.getFullYear()}`, DOW[dt.getDay()], dt.getDate(), ...d.shifts]);
+    fills.push(['', '', dbg, ...d.shiftColors]);
+  }
+  return { values, fills };
+}
+const toHTML = t => t.values.map((r, i) => r.map((v, k) => cellHTML(v, t.fills[i][k])).join(''));
+$('#copyBlocks').addEventListener('click', () => {
+  const t = sheetBlocks();
+  copyTable(toHTML(t), t.values, `Copied ${C.days.length} rows. In the ${C.name} tab of the Google Sheet, click cell H${C.firstSheetRow ?? 3} and paste (Ctrl+V).`);
+});
+$('#copyCal').addEventListener('click', () => {
+  const t = sheetCalendar();
+  copyTable(toHTML(t), t.values, `Copied ${C.days.length} calendar rows. In a new ${C.name} tab, click cell B3 and paste (Ctrl+V).`);
+});
+let publishArmed = 0;
+$('#publishBtn').addEventListener('click', async () => {
+  if (!syncOn()) { showSetup('Connect to the sheet first.'); return; }
+  if (Date.now() - publishArmed > 4000) {
+    publishArmed = Date.now();
+    toast(`This writes H–O of the ${C.name} tab for all ${C.days.length} days. Click Publish again to go ahead.`); return;
+  }
+  publishArmed = 0;
+  const hex = t => ({ values: t.values, fills: t.fills.map(r => r.map(f => f ? '#' + f : null)) });
+  try {
+    toast('Publishing…');
+    const j = await api({ action: 'publish', cycle: C.name, startRow: C.firstSheetRow ?? 3, calendar: hex(sheetCalendar()), blocks: hex(sheetBlocks()) });
+    if (!j.ok) throw new Error(j.error || 'publish failed');
+    toast(`${j.created ? 'Created the ' + j.tab + ' tab and wrote' : 'Wrote'} ${j.rows} rows from row ${j.firstRow}.`);
+  } catch (err) { toast('Could not publish: ' + err.message); }
+});
+$('#loadRef').addEventListener('click', () => {
+  if (Object.keys(S.placements).length && !confirmInline()) return;
+  S.placements = {}; S.extras = []; S.edits = {};
+  buildCards();   // otherwise the search below still sees the extras just cleared
+  const FILL_CAT = { D9EAD3: 'general', EAD1DC: 'dt', D9D2E9: 'carryover', FCE5CD: 'collab', CFE2F3: 'collab', FFF2CC: 'collab', C9DAF8: 'alternate' };
+  const used = new Set(); let made = 0;
+  for (const b of C.reference) {
+    let c = cards.find(x => !used.has(x.id) && b.ipts && x.ipts === b.ipts);
+    if (!c) {
+      c = { id: 'ref:' + b.start, ipts: b.ipts, label: b.label, pi: b.pi, days: b.days || 1, cat: FILL_CAT[b.fill] || 'other', type: b.type,
+        lc: b.lc, se: b.se, note: '', instruments: '', unavail: '', flags: '', title: '', source: '2026B H-N' };
+      S.extras.push(c); made++;
+    } else {
+      S.edits[c.id] = { lc: b.lc, type: b.type, se: b.se };
+    }
+    S.edits[c.id] = Object.assign(S.edits[c.id] || {}, { sheetNote: b.note, days: b.days || c.days, pi: b.pi, daysBlank: b.days == null });
+    used.add(c.id); S.placements[c.id] = b.start;
+  }
+  save(); buildCards(); render();
+  toast(`Loaded ${C.reference.length} actual blocks (${made} not in the card list became Other cards).`);
+});
+/* First-round allocation (owner, 2026-12-01): carry-over, then general users by BAC rank, then
+   collaborative, then DT; alternates are not allocated by default. Each goes to the earliest start
+   with no hard conflict, preferring one without a weekend SE change or a short Friday start. */
+$('#autoBtn').addEventListener('click', () => {
+  const order = ['carryover', 'general', 'collab', 'dt'];
+  const todo = cards.filter(c => order.includes(c.cat) && S.placements[c.id] == null)
+    .sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat) || (a.rank ?? 1e9) - (b.rank ?? 1e9));
+  const from = firstFullP + (Number(S.reserve) || 0), missed = [];
+  let n = 0;
+  for (const c of todo) {
+    let pick = null, fallback = null;
+    for (let s = from; s < C.days.length; s++) {
+      const r = check(c, s);
+      if (r.bad.length) continue;
+      if (fallback == null) fallback = s;
+      if (!r.warn.some(w => /weekend start|Friday start/.test(w))) { pick = s; break; }
+    }
+    const s = pick ?? fallback;
+    if (s == null) { missed.push(c.ipts || c.pi); continue; }
+    S.placements[c.id] = s; n++;
+  }
+  save(); render();
+  toast(`Placed ${n} blocks` + (missed.length ? `, no room for ${missed.join(', ')}` : '') + '. Drag a block to move it, or click it and use the arrow keys.');
+});
+let confirmArmed = 0;
+function confirmInline() {
+  if (Date.now() - confirmArmed < 4000) return true;
+  confirmArmed = Date.now(); toast('This clears the current blocks. Click again to continue.'); return false;
+}
+$('#resetBtn').addEventListener('click', () => {
+  if (!confirmInline()) return;
+  S.placements = {}; save(); render(); toast('Calendar cleared. Card edits and LC away marks are kept.');
+});
+$('#exportBtn').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify({ cycle: cycleName, saved: new Date().toISOString(), state: S }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `eqsans-plan-${cycleName}-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+  toast('Plan saved to your downloads.');
+});
+$('#importBtn').addEventListener('click', () => $('#importFile').click());
+$('#importFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const j = JSON.parse(await f.text());
+    if (!DATA.cycles[j.cycle]) throw new Error('this data has no cycle ' + j.cycle);
+    localStorage.setItem('eqsans-planner:' + j.cycle, JSON.stringify(j.state)); setCycle(j.cycle); scheduleSync(); toast(`Opened the ${j.cycle} plan.`);
+  } catch (err) { toast('Could not open the file: ' + err.message); }
+  e.target.value = '';
+});
+
+$('#syncBtn').addEventListener('click', () => { if ($('#syncPanel').hidden) showSetup(); else $('#syncPanel').hidden = true; });
+$('#syncPanel').addEventListener('click', async e => {
+  const b = e.target.closest('[data-sync]'); if (!b) return;
+  const act = b.dataset.sync, p = $('#syncPanel');
+  if (act === 'close') { p.hidden = true; return; }
+  if (act === 'disconnect') {
+    SYNC.key = ''; localStorage.removeItem('eqsans-planner:key'); p.hidden = true;
+    syncStatus('Sheet: not connected (offline)', ''); return;
+  }
+  if (act === 'connect') {
+    SYNC.url = $('#sUrl').value.trim(); SYNC.key = $('#sKey').value.trim(); SYNC.who = $('#sWho').value.trim();
+    localStorage.setItem('eqsans-planner:url', SYNC.url); localStorage.setItem('eqsans-planner:key', SYNC.key);
+    localStorage.setItem('eqsans-planner:who', SYNC.who);
+    p.hidden = true; await start(); return;
+  }
+  if (act === 'theirs') {
+    const { cycle, current } = SYNC.conflict;
+    localStorage.setItem('eqsans-planner:' + cycle, JSON.stringify(current.state));
+    SYNC.versions[cycle] = current.version; SYNC.conflict = null; p.hidden = true;
+    setCycle(cycle); syncStatus('Loaded the sheet version', 'ok'); return;
+  }
+  if (act === 'mine') { p.hidden = true; await pushState(true); }
+});
+
+async function start() {
+  if (syncOn()) {
+    syncStatus('Loading from sheet…', 'busy');
+    try {
+      const j = await pullAll();
+      if (!DATA && j.data) DATA = j.data;          // GitHub Pages: calendar and cards come from the sheet too
+      syncStatus('Loaded from sheet', 'ok');
+    } catch (err) {
+      syncStatus('Sheet: ' + err.message, 'bad');
+      if (!DATA) { showSetup('Could not load from the sheet (' + err.message + '). Check the endpoint and the key.'); return; }
+    }
+  } else {
+    syncStatus(DATA ? 'Sheet: not connected (this browser only)' : 'Sheet: not connected', '');
+  }
+  if (!DATA) {
+    showSetup('Enter the planner key to load the schedule from the team sheet.');
+    $('#notice').textContent = 'No schedule loaded yet.';
+    return;
+  }
+  setFills();
+  // planner.html#2026B opens that cycle; #2027A-auto also runs the first-round allocation if nothing is placed.
+  const h = location.hash.slice(1).split('-');
+  setCycle(DATA.cycles[h[0]] ? h[0] : DATA.cycles[cycleName] ? cycleName : Object.keys(DATA.cycles)[0]);
+  if (h[1] === 'auto' && !Object.keys(S.placements).length) $('#autoBtn').click();
+}
+start();
+</script>
+</body>
+</html>
