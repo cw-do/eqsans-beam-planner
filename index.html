@@ -51,6 +51,7 @@ header h1 { font: 600 19px var(--ui); margin: 0; letter-spacing: .01em; }
 .actions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .btn { border: 1px solid var(--rule-strong); background: var(--sheet); border-radius: 4px; padding: 4px 10px; }
 .btn:hover { border-color: var(--ink); }
+.btn:disabled { opacity: .4; cursor: default; }
 .btn.primary { background: var(--teal); border-color: var(--teal); color: #fff; }
 .btn.primary:hover { background: #085760; }
 label.inline { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); font-size: 12px; }
@@ -829,6 +830,7 @@ async function start() {
   } else {
     syncStatus(DATA ? 'Sheet: not connected (this browser only)' : 'Sheet: not connected', '');
   }
+  document.querySelectorAll('.actions .btn').forEach(b => { b.disabled = !DATA; });
   if (!DATA) {
     showSetup('Enter the planner key to load the schedule from the team sheet.');
     $('#notice').textContent = 'No schedule loaded yet.';
