@@ -166,9 +166,8 @@ tr.ghost.g-first td.ipts { box-shadow: inset 0 2px 0 var(--teal); }
     <div class="actions">
       <button class="btn" id="loadRef" hidden title="Load the blocks that were actually placed in this cycle's tab">Load actual schedule</button>
       <button class="btn" id="autoBtn" title="Places every unplaced card at the earliest free start: carry-over, then general users by BAC rank, then collaborative, then DT. Alternates are left out. Blocks you placed stay where they are.">Auto-allocate</button>
-      <button class="btn" id="copyCal" title="For a cycle tab that does not exist in the Google Sheet yet. Copies the SNS operating calendar: date, weekday, day of month and the three NEC shifts with their colours. In the new tab, click cell B3 and paste (Ctrl+V).">Copy SNS calendar for a new tab</button>
-      <button class="btn primary" id="publishBtn" title="Writes the schedule into this cycle's tab of the Google Sheet: H–O of every day, with the category colours. A tab that does not exist yet is created with the calendar in B–G. Click twice to confirm.">Publish to sheet tab</button>
-      <button class="btn" id="copyBlocks" title="Copies every day's IPTS, PI, Days, Type, LC, Note, SE and LC away, with the category colours. In the Google Sheet cycle tab, click cell H3 and paste (Ctrl+V). The small letters above the calendar columns are the sheet columns they land in.">Copy schedule to sheet</button>
+      <button class="btn primary" id="publishBtn" title="Writes the whole schedule (SNS calendar and blocks, with colours) into the tab of this cycle's name in the planner Google Sheet, starting at A1. Creates the tab if needed. Click twice to confirm.">Publish to sheet tab</button>
+      <button class="btn" id="copyBlocks" title="Copies the whole schedule (SNS calendar and blocks, with colours and a header row) in the same columns as the screen. In an empty sheet tab, click cell A1 and paste (Ctrl+V). The small letters above the calendar are the columns it lands in.">Copy schedule (paste at A1)</button>
       <button class="btn" id="exportBtn" title="Download this cycle's plan as a JSON file">Save to file</button>
       <button class="btn" id="importBtn" title="Load a plan saved with Save to file">Open file</button>
       <input type="file" id="importFile" accept=".json" hidden>
@@ -188,7 +187,7 @@ tr.ghost.g-first td.ipts { box-shadow: inset 0 2px 0 var(--teal); }
     <table>
       <colgroup><col class="c-date"><col class="c-dow"><col class="c-shift"><col class="c-shift"><col class="c-shift">
         <col class="c-ipts"><col class="c-pi"><col class="c-days"><col class="c-type"><col class="c-lc"><col class="c-se"><col class="c-note"><col class="c-away"></colgroup>
-      <thead><tr class="letters" title="Google Sheet columns"><th>B</th><th>C</th><th>E</th><th>F</th><th>G</th><th>H</th><th>I</th><th>J</th><th>K</th><th>L</th><th>N</th><th>M</th><th>O</th></tr>
+      <thead><tr class="letters" title="Google Sheet columns"><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th><th>F</th><th>G</th><th>H</th><th>I</th><th>J</th><th>K</th><th>L</th><th>M</th></tr>
         <tr><th>Date</th><th></th><th colspan="3" title="The three NEC shifts: owl, day, swing">Beam</th>
         <th>IPTS</th><th>PI</th><th>Days</th><th>Type</th><th>LC</th><th>SE</th><th>Note</th><th title="LCs who are away that day">LC away</th></tr></thead>
       <tbody id="grid"></tbody>
@@ -721,51 +720,45 @@ async function copyTable(rowsHtml, rowsTsv, msg) {
   }
   toast(msg);
 }
-/* The sheet's own layout, one row per day: H-O (IPTS, PI, Days, Type, LC, Note, SE, LC away) with
-   the category fill on H-L, and B-G (date, weekday, day, three shifts). Copy and Publish share it. */
-function sheetBlocks() {
-  const occ = occupancy(), values = [], fills = [];
+/* The whole schedule as one table in the screen's column order, for pasting at A1 of a sheet tab
+   (owner's request 2026-12-01: one paste, no H3 offset). Row 1 is the header.
+   A Date, B Day, C-E the three NEC shifts, F IPTS, G PI, H Days, I Type, J LC, K SE, L Note, M LC away.
+   Fills: weekend/holiday on A-B, NEC colours on C-E, the category colour on F-J. Copy and Publish share it. */
+const SHEET_HEAD = ['Date', 'Day', 'Owl', 'Day shift', 'Swing', 'IPTS', 'PI', 'Days', 'Type', 'LC', 'SE', 'Note', 'LC away'];
+function sheetTable() {
+  const occ = occupancy(), values = [SHEET_HEAD.slice()], fills = [new Array(SHEET_HEAD.length).fill('E8ECEF')];
   for (let i = 0; i < C.days.length; i++) {
+    const d = C.days[i], dt = dayDate(i), dbg = d.flag === 'weekend' ? 'BFDDF5' : d.flag === 'holiday' ? 'F6C4DA' : '';
+    const cal = [`${dt.getMonth() + 1}/${dt.getDate()}/${dt.getFullYear()}`, DOW[dt.getDay()], ...d.shifts];
+    const calFill = [dbg, dbg, ...d.shiftColors];
     const id = occ[i].includes(selected) ? selected : occ[i][0], away = (S.away[i] || []).join(' ');
-    if (!id) { values.push(['', '', '', '', '', '', '', away]); fills.push(new Array(8).fill('')); continue; }
+    if (!id) { values.push([...cal, '', '', '', '', '', '', '', away]); fills.push([...calFill, '', '', '', '', '', '', '', '']); continue; }
     const c = byId[id], first = S.placements[id] === i, bg = CAT_FILL[c.cat] === 'FFFFFF' ? '' : CAT_FILL[c.cat];
-    const v = first ? [c.ipts || c.label || '', c.pi, c.daysBlank ? '' : c.days, c.type, c.lc, c.sheetNote ?? '', c.se] : ['', '', '', '', '', '', ''];
-    values.push([...v, away]); fills.push([bg, bg, bg, bg, bg, '', '', '']);
-  }
-  return { values, fills };
-}
-function sheetCalendar() {
-  const values = [], fills = [];
-  for (let i = 0; i < C.days.length; i++) {
-    const d = C.days[i], dt = dayDate(i), dbg = d.flag === 'weekend' ? '8DB4E2' : d.flag === 'holiday' ? 'FF0080' : '';
-    values.push([`${dt.getMonth() + 1}/${dt.getDate()}/${dt.getFullYear()}`, DOW[dt.getDay()], dt.getDate(), ...d.shifts]);
-    fills.push(['', '', dbg, ...d.shiftColors]);
+    const v = first ? [c.ipts || c.label || '', c.pi, c.daysBlank ? '' : c.days, c.type, c.lc, c.se, c.sheetNote ?? ''] : ['', '', '', '', '', '', ''];
+    values.push([...cal, ...v, away]); fills.push([...calFill, bg, bg, bg, bg, bg, '', '', '']);
   }
   return { values, fills };
 }
 const toHTML = t => t.values.map((r, i) => r.map((v, k) => cellHTML(v, t.fills[i][k])).join(''));
 $('#copyBlocks').addEventListener('click', () => {
-  const t = sheetBlocks();
-  copyTable(toHTML(t), t.values, `Copied ${C.days.length} rows. In the ${C.name} tab of the Google Sheet, click cell H${C.firstSheetRow ?? 3} and paste (Ctrl+V).`);
-});
-$('#copyCal').addEventListener('click', () => {
-  const t = sheetCalendar();
-  copyTable(toHTML(t), t.values, `Copied ${C.days.length} calendar rows. In a new ${C.name} tab, click cell B3 and paste (Ctrl+V).`);
+  const t = sheetTable();
+  copyTable(toHTML(t), t.values, `Copied the ${C.name} schedule (${C.days.length} days). In an empty sheet tab, click cell A1 and paste (Ctrl+V).`);
 });
 let publishArmed = 0;
 $('#publishBtn').addEventListener('click', async () => {
   if (!syncOn()) { showSetup('Connect to the sheet first.'); return; }
   if (Date.now() - publishArmed > 4000) {
     publishArmed = Date.now();
-    toast(`This writes H–O of the ${C.name} tab for all ${C.days.length} days. Click Publish again to go ahead.`); return;
+    toast(`This writes the whole ${C.name} schedule into the ${C.name} tab of the planner sheet, from A1. Click Publish again to go ahead.`); return;
   }
   publishArmed = 0;
-  const hex = t => ({ values: t.values, fills: t.fills.map(r => r.map(f => f ? '#' + f : null)) });
+  const t = sheetTable();
   try {
     toast('Publishing…');
-    const j = await api({ action: 'publish', cycle: C.name, startRow: C.firstSheetRow ?? 3, calendar: hex(sheetCalendar()), blocks: hex(sheetBlocks()) });
+    const j = await api({ action: 'publishTable', cycle: C.name, values: t.values, fills: t.fills.map(r => r.map(f => f ? '#' + f : null)) });
+    if (!j.ok && j.error === 'unknown action') throw new Error('the sheet runs an older script: paste apps_script/Code.gs again and deploy a new version');
     if (!j.ok) throw new Error(j.error || 'publish failed');
-    toast(`${j.created ? 'Created the ' + j.tab + ' tab and wrote' : 'Wrote'} ${j.rows} rows from row ${j.firstRow}.`);
+    toast(`${j.created ? 'Created the ' + j.tab + ' tab and wrote' : 'Wrote'} ${j.rows} rows into ${j.tab}, from A1.`);
   } catch (err) { toast('Could not publish: ' + err.message); }
 });
 $('#loadRef').addEventListener('click', () => {
