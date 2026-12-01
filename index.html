@@ -242,12 +242,24 @@ const SYNC = {
   versions: {}, timer: null, busy: false, again: false, conflict: null,
 };
 const syncOn = () => !!(SYNC.url && SYNC.key);
-async function api(body) {
+/* Apps Script answers with a redirect to the result, and now and then that second hop hangs for
+   minutes while the work itself is already done (seen 2026-12-01: 2-4 s normally, one in three
+   stalled past 120 s). So each call gets 20 s and is tried up to three times. */
+async function api(body, tries = 3) {
   // A string body is sent as text/plain: a simple request, so no CORS preflight.
-  const r = await fetch(SYNC.url, { method: 'POST', body: JSON.stringify(Object.assign({ key: SYNC.key }, body)) });
-  const j = await r.json();
-  if (!j.ok && j.error === 'key') throw new Error('the sheet refused the key');
-  return j;
+  const payload = JSON.stringify(Object.assign({ key: SYNC.key }, body));
+  for (let k = 1; ; k++) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const r = await fetch(SYNC.url, { method: 'POST', body: payload, signal: ctl.signal });
+      const j = await r.json();
+      if (!j.ok && j.error === 'key') throw Object.assign(new Error('the sheet refused the key'), { final: true });
+      return j;
+    } catch (err) {
+      if (err.final || k >= tries) throw err.name === 'AbortError' ? new Error('the sheet did not answer') : err;
+      if (body.action === 'load' && k === 1) syncStatus('Sheet is slow, trying again…', 'busy');
+    } finally { clearTimeout(timer); }
+  }
 }
 function syncStatus(text, kind) {
   const el = $('#syncBtn');
@@ -269,6 +281,10 @@ async function pushState(force) {
     if (j.ok) {
       SYNC.versions[cycle] = j.version; SYNC.conflict = null;
       syncStatus('Saved to sheet ' + new Date(j.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), 'ok');
+    } else if (j.conflict && j.current && JSON.stringify(j.current.state) === JSON.stringify(state)) {
+      // An earlier try of this same save landed but its answer was lost: the sheet already has it.
+      SYNC.versions[cycle] = j.current.version; SYNC.conflict = null;
+      syncStatus('Saved to sheet ' + new Date(j.current.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), 'ok');
     } else if (j.conflict) {
       SYNC.conflict = { cycle, current: j.current };
       const who = j.current && j.current.savedBy ? ' by ' + j.current.savedBy : '';
