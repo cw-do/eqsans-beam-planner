@@ -120,7 +120,7 @@ tr.ghost.g-first td.ipts { box-shadow: inset 0 2px 0 var(--teal); }
 .tools input[type=search] { flex: 1; padding: 4px 7px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--sheet); }
 .card { background: var(--sheet); border: 1px solid var(--rule); border-left: 6px solid var(--cat); border-radius: 3px; margin-bottom: 5px; padding: 5px 8px 5px 8px; cursor: grab; }
 .card:hover { border-color: var(--rule-strong); border-left-color: var(--cat); }
-.card.placed { opacity: .55; cursor: default; }
+.card.placed { opacity: .55; cursor: pointer; }
 .card.placed:hover { opacity: .9; }
 .card.sel { outline: 2px solid var(--teal); }
 .card .l1 { display: flex; gap: 8px; align-items: baseline; }
@@ -139,8 +139,9 @@ tr.ghost.g-first td.ipts { box-shadow: inset 0 2px 0 var(--teal); }
 .chip.un { background: var(--bad-soft); color: var(--bad); }
 .chip.un.unknown { background: var(--warn-soft); color: var(--warn); }
 .chip.at { background: var(--ink); color: #fff; cursor: pointer; font-family: var(--num); }
-.lcsel { display: inline-flex; margin-left: auto; border: 1px solid var(--rule); border-radius: 3px; overflow: hidden; }
-.lcsel button { border: 0; background: none; padding: 0 6px; font: 12px var(--num); color: var(--muted); }
+.lcsel { display: inline-flex; margin-left: 10px; border: 1px solid var(--rule-strong); border-radius: 3px; overflow: hidden; align-self: center; }
+.lcsel button { border: 0; background: none; padding: 1px 8px; font: 15px var(--num); color: var(--muted); }
+.lcsel button:hover { background: #E4EAEF; color: var(--ink); }
 .lcsel button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .card details { margin-top: 3px; font-size: 15px; }
 .card summary { color: var(--muted); cursor: pointer; font-size: 15px; }
@@ -165,7 +166,7 @@ tr.ghost.g-first td.ipts { box-shadow: inset 0 2px 0 var(--teal); }
     <div class="actions">
       <button class="btn" id="loadRef" hidden title="Load the blocks that were actually placed in this cycle's tab">Load actual schedule</button>
       <button class="btn" id="autoBtn" title="Places every unplaced card at the earliest free start: carry-over, then general users by BAC rank, then collaborative, then DT. Alternates are left out. Blocks you placed stay where they are.">Auto-allocate</button>
-      <button class="btn" id="copyCal" title="For a cycle tab that does not exist in the Google Sheet yet. Copies date, weekday, day of month and the three NEC shifts with their colours. In the new tab, click cell B3 and paste (Ctrl+V).">Copy calendar for a new tab</button>
+      <button class="btn" id="copyCal" title="For a cycle tab that does not exist in the Google Sheet yet. Copies the SNS operating calendar: date, weekday, day of month and the three NEC shifts with their colours. In the new tab, click cell B3 and paste (Ctrl+V).">Copy SNS calendar for a new tab</button>
       <button class="btn primary" id="publishBtn" title="Writes the schedule into this cycle's tab of the Google Sheet: H–O of every day, with the category colours. A tab that does not exist yet is created with the calendar in B–G. Click twice to confirm.">Publish to sheet tab</button>
       <button class="btn" id="copyBlocks" title="Copies every day's IPTS, PI, Days, Type, LC, Note, SE and LC away, with the category colours. In the Google Sheet cycle tab, click cell H3 and paste (Ctrl+V). The small letters above the calendar columns are the sheet columns they land in.">Copy schedule to sheet</button>
       <button class="btn" id="exportBtn" title="Download this cycle's plan as a JSON file">Save to file</button>
@@ -224,6 +225,7 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 
 let cycleName = localStorage.getItem('eqsans-planner:last') || '2027A';
 let C, S, cards, byId, firstFullP, selected = null, drag = null, filter = '', hidePlaced = false, addOpen = false;
+const openCards = new Set();   // cards whose Details / edit is open; kept across re-renders
 
 function stateKey() { return 'eqsans-planner:' + cycleName; }
 function blankState() { return { placements: {}, edits: {}, extras: [], away: {}, reserve: 7 }; }
@@ -499,11 +501,11 @@ function cardHTML(c) {
   const lcsel = `<span class="lcsel" role="group" aria-label="LC">${LCS.map(l => `<button aria-pressed="${c.lc === l}" data-lc="${l}" title="${LC_NAME[l]}">${l}</button>`).join('')}</span>`;
   const opts = CAT_ORDER.map(k => `<option value="${k}" ${k === c.cat ? 'selected' : ''}>${CAT_LABEL[k]}</option>`).join('');
   return `<div class="card ${at != null ? 'placed' : ''} ${selected === c.id ? 'sel' : ''}" style="--cat:#${CAT_FILL[c.cat] === 'FFFFFF' ? 'C3CBD2' : CAT_FILL[c.cat]}" draggable="${at == null}" data-id="${esc(c.id)}">
-    <div class="l1"><span class="ipts">${esc(c.ipts || '—')}</span><span class="pi" title="${esc(c.pi)}">${esc(c.pi)}</span><span class="d">${esc(c.days)}<small>d</small></span></div>
+    <div class="l1"><span class="ipts">${esc(c.ipts || '—')}</span><span class="pi" title="${esc(c.pi)}">${esc(c.pi)}</span><span class="d">${esc(c.days)}<small>d</small></span>${lcsel}</div>
     ${c.title ? `<div class="title" title="${esc(c.title)}">${esc(c.title)}</div>` : ''}
     ${c.memo ? `<div class="memo">${esc(c.memo)}</div>` : ''}
-    <div class="l3">${chips}${lcsel}</div>
-    <details><summary>Details / edit</summary>
+    <div class="l3">${chips}</div>
+    <details ${openCards.has(c.id) ? 'open' : ''}><summary>Details / edit</summary>
       ${c.title ? `<div class="full"><b>${esc(c.title)}</b></div>` : ''}
       ${c.note ? `<div class="full">${esc(c.note)}</div>` : ''}
       ${c.feasComment ? `<div class="full"><b>Feasibility:</b> ${esc(c.feasComment)}</div>` : ''}
@@ -659,6 +661,15 @@ $('#tray').addEventListener('click', e => {
   if (go) { selected = id; render(); document.querySelector(`tr[data-i="${go.dataset.goto}"]`).scrollIntoView({ block: 'center' }); return; }
   if (e.target.closest('[data-unplace]')) { unplace(id); return; }
   if (e.target.closest('[data-delete]')) { S.extras = S.extras.filter(x => x.id !== id); unplace(id); buildCards(); render(); return; }
+  // A single click anywhere else on a card opens or closes its Details / edit. Clicks on the
+  // panel's own fields, on buttons and on the summary line (which toggles by itself) are left alone,
+  // and so is a click that ends a text selection.
+  if (cardEl && !e.target.closest('button, input, select, textarea, label, a, summary, .edit, .full')
+      && !String(getSelection())) {
+    const d = cardEl.querySelector('details');
+    if (d) d.open = !d.open;
+    return;
+  }
   if (e.target.id === 'nAdd') {
     const v = id => $('#' + id).value.trim();
     const n = { ipts: v('nIpts'), pi: v('nPi'), title: v('nTitle'), days: Number(v('nDays')) || 1, cat: v('nCat'), type: v('nType'),
@@ -671,7 +682,11 @@ $('#tray').addEventListener('click', e => {
   }
 });
 // 'toggle' does not bubble; listen in the capture phase so the add form stays open across re-renders.
-$('#tray').addEventListener('toggle', e => { if (e.target.id === 'addform') addOpen = e.target.open; }, true);
+$('#tray').addEventListener('toggle', e => {
+  if (e.target.id === 'addform') { addOpen = e.target.open; return; }
+  const card = e.target.closest('.card');
+  if (card) e.target.open ? openCards.add(card.dataset.id) : openCards.delete(card.dataset.id);
+}, true);
 $('#tray').addEventListener('change', e => {
   const f = e.target.dataset.f; const cardEl = e.target.closest('.card');
   if (f && cardEl) edit(cardEl.dataset.id, f, e.target.value);
