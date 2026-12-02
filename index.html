@@ -235,8 +235,11 @@ function loadState() {
 function save() { localStorage.setItem(stateKey(), JSON.stringify(S)); scheduleSync(); }
 
 /* ---------------- sheet sync (Apps Script web app) ---------------- */
+/* With an endpoint built into the page (GitHub copy, or the local data file) people type only the key
+   and their initial, and the built-in one wins over an address an old visit left in the browser. */
+const builtIn = DEFAULT_URL || LOCAL_SYNC.url || '';
 const SYNC = {
-  url: localStorage.getItem('eqsans-planner:url') || LOCAL_SYNC.url || DEFAULT_URL,
+  url: builtIn || localStorage.getItem('eqsans-planner:url') || '',
   key: localStorage.getItem('eqsans-planner:key') || LOCAL_SYNC.key || '',
   who: localStorage.getItem('eqsans-planner:who') || '',
   versions: {}, timer: null, busy: false, again: false, conflict: null,
@@ -331,7 +334,7 @@ function showSetup(msg) {
   const p = $('#syncPanel');
   p.innerHTML = `${msg ? `<p>${esc(msg)}</p>` : ''}
     <div class="edit" style="grid-template-columns:110px 1fr">
-      <label for="sUrl">Sheet endpoint</label><input id="sUrl" value="${esc(SYNC.url)}" placeholder="https://script.google.com/macros/s/…/exec">
+      ${builtIn ? '' : `<label for="sUrl">Sheet endpoint</label><input id="sUrl" value="${esc(SYNC.url)}" placeholder="https://script.google.com/macros/s/…/exec">`}
       <label for="sKey">Planner key</label><input id="sKey" type="password" value="${esc(SYNC.key)}" autocomplete="off">
       <label for="sWho">Your initial</label><select id="sWho">${whoOptions()}</select>
     </div>
@@ -867,7 +870,7 @@ $('#syncPanel').addEventListener('click', async e => {
     syncStatus('Sheet: not connected (offline)', ''); return;
   }
   if (act === 'connect') {
-    SYNC.url = $('#sUrl').value.trim(); SYNC.key = $('#sKey').value.trim(); SYNC.who = $('#sWho').value.trim();
+    SYNC.url = $('#sUrl') ? $('#sUrl').value.trim() : builtIn; SYNC.key = $('#sKey').value.trim(); SYNC.who = $('#sWho').value.trim();
     localStorage.setItem('eqsans-planner:url', SYNC.url); localStorage.setItem('eqsans-planner:key', SYNC.key);
     localStorage.setItem('eqsans-planner:who', SYNC.who);
     p.hidden = true; await start(); return;
