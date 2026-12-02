@@ -362,10 +362,12 @@ function buildCards() {
   cards = [...C.proposals, ...S.extras].map(p => Object.assign({}, p, S.edits[p.id] || {}));
   byId = Object.fromEntries(cards.map(c => [c.id, c]));
 }
-const fullP = d => d.shifts.every(x => x === 'P');
+/* Purple (I) shifts count as production, like green (owner, 2026-12-02). */
+const prod = x => x === 'P' || x === 'I';
+const fullP = d => d.shifts.every(prod);
 /* Rule (owner, 2026-12-01): a block may cover a maintenance day, but then it gets one extra day.
-   A day counts as a beam day when at least two of its three shifts are production (IPP counts, PMS/PAA do not). */
-const beamDay = d => d.shifts.filter(x => x === 'P').length >= 2;
+   A day counts as a beam day when at least two of its three shifts are production (P or I; PMS/PAA do not). */
+const beamDay = d => d.shifts.filter(prod).length >= 2;
 function blockLen(c, s) {
   const need = Math.max(1, Math.ceil(Number(c.days) || 1));
   if (c.cat === 'other') return need;   // installs, calibration: they are the maintenance-day work, no +1
@@ -434,6 +436,9 @@ function check(c, s) {
     if (!prev || normSE(byId[prev].se) !== normSE(c.se) || !c.se)
       warn.push(md(s) + ' weekend start (hard if the SE changes)');
   }
+  // The start day must be a full production day (owner, 2026-12-02).
+  if (c.cat !== 'other' && C.days[s] && !fullP(C.days[s]))
+    warn.push(md(s) + ' start is not a full production day (' + C.days[s].shifts.map(x => x || '·').join('') + ')');
   // A Friday start usually runs to Monday morning.
   if (dow0 === 5 && (last === 5 || last === 6)) warn.push(md(s) + ' Friday start ends before Monday morning');
   for (let k = 0; k < n; k++) {
@@ -812,7 +817,9 @@ $('#loadRef').addEventListener('click', () => {
 });
 /* First-round allocation (owner, 2026-12-01): carry-over, then general users by BAC rank, then
    collaborative, then DT; alternates are not allocated by default. Each goes to the earliest start
-   with no hard conflict, preferring one without a weekend SE change or a short Friday start. */
+   with no hard conflict. Rule (owner, 2026-12-02): the start day must be a full production day, all three
+   shifts P or I (a 4-day block put on Mon 3/29 over A and AMS days belonged on Wed 3/31). Among those,
+   prefer a start without a weekend SE change or a short Friday start. */
 $('#autoBtn').addEventListener('click', () => {
   const order = ['carryover', 'general', 'collab', 'dt'];
   const todo = cards.filter(c => order.includes(c.cat) && S.placements[c.id] == null)
@@ -820,14 +827,16 @@ $('#autoBtn').addEventListener('click', () => {
   const from = firstFullP + (Number(S.reserve) || 0), missed = [];
   let n = 0;
   for (const c of todo) {
-    let pick = null, fallback = null;
+    let pick = null, beamStart = null, fallback = null;
     for (let s = from; s < C.days.length; s++) {
       const r = check(c, s);
       if (r.bad.length) continue;
       if (fallback == null) fallback = s;
+      if (c.cat !== 'other' && !fullP(C.days[s])) continue;
+      if (beamStart == null) beamStart = s;
       if (!r.warn.some(w => /weekend start|Friday start/.test(w))) { pick = s; break; }
     }
-    const s = pick ?? fallback;
+    const s = pick ?? beamStart ?? fallback;
     if (s == null) { missed.push(c.ipts || c.pi); continue; }
     S.placements[c.id] = s; n++;
   }
