@@ -115,6 +115,8 @@ tr.ghost.g-first td.ipts { box-shadow: inset 0 2px 0 var(--teal); }
 .tray h2 .sw { width: 18px; height: 16px; padding: 0; border: 1px solid rgba(0,0,0,.25); border-radius: 2px; align-self: center; background: none; cursor: pointer; }
 .tray h2 .sw::-webkit-color-swatch-wrapper { padding: 0; }
 .tray h2 .sw::-webkit-color-swatch { border: 0; }
+.tray h2 .sortsel { font: 12px var(--ui); color: var(--muted); border: 1px solid transparent; background: none; padding: 0 2px; cursor: pointer; }
+.tray h2 .sortsel:hover, .tray h2 .sortsel:focus { border-color: rgba(0,0,0,.25); color: var(--ink); }
 .tray h2 small { font: 12px var(--num); color: var(--muted); font-weight: 400; margin-left: auto; }
 .tools { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
 .tools input[type=search] { flex: 1; padding: 4px 7px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--sheet); }
@@ -557,6 +559,13 @@ function cardHTML(c) {
     </details>
   </div>`;
 }
+/* Card order inside each tray section: as listed (BAC rank, or the order cards were added) or by IPTS number.
+   A view preference of this browser, kept per section, not part of the plan (owner, 2026-12-02). */
+const traySort = JSON.parse(localStorage.getItem('eqsans-planner:sort') || '{}');
+const iptsNum = c => { const v = parseFloat(String(c.ipts || '').replace(/[^0-9.]/g, '')); return isNaN(v) ? Infinity : v; };
+function sortedList(cat, list) {
+  return traySort[cat] === 'ipts' ? list.slice().sort((a, b) => iptsNum(a) - iptsNum(b)) : list;
+}
 function renderTray() {
   const q = filter.toLowerCase();
   const show = c => (!hidePlaced || S.placements[c.id] == null) &&
@@ -582,8 +591,12 @@ function renderTray() {
     if (!list.length && cat !== 'other') continue;
     const tot = list.reduce((a, c) => a + (Number(c.days) || 0), 0);
     const pl = list.filter(c => S.placements[c.id] != null).reduce((a, c) => a + (Number(c.days) || 0), 0);
-    html += `<h2><input type="color" class="sw" data-fill="${cat}" value="#${CAT_FILL[cat]}" title="Change the colour this category gets in the sheet">${CAT_LABEL[cat]}<small>${pl}/${tot} d</small></h2>`;
-    html += list.filter(show).map(cardHTML).join('');
+    const so = traySort[cat] || 'listed';
+    html += `<h2><input type="color" class="sw" data-fill="${cat}" value="#${CAT_FILL[cat]}" title="Change the colour this category gets in the sheet">${CAT_LABEL[cat]}
+      <select class="sortsel" data-sort="${cat}" title="Order of the cards in this section">
+        <option value="listed" ${so === 'listed' ? 'selected' : ''}>${cat === 'general' || cat === 'alternate' ? 'by BAC rank' : 'as listed'}</option>
+        <option value="ipts" ${so === 'ipts' ? 'selected' : ''}>by IPTS number</option></select><small>${pl}/${tot} d</small></h2>`;
+    html += sortedList(cat, list).filter(show).map(cardHTML).join('');
   }
   const tray = $('#tray');
   const focusQ = document.activeElement && document.activeElement.id === 'q';
@@ -723,6 +736,10 @@ $('#tray').addEventListener('change', e => {
   const f = e.target.dataset.f; const cardEl = e.target.closest('.card');
   if (f && cardEl) edit(cardEl.dataset.id, f, e.target.value);
   if (e.target.id === 'hidePlaced') { hidePlaced = e.target.checked; renderTray(); }
+  if (e.target.dataset.sort) {
+    traySort[e.target.dataset.sort] = e.target.value;
+    localStorage.setItem('eqsans-planner:sort', JSON.stringify(traySort)); renderTray();
+  }
   if (e.target.dataset.fill) {
     S.fills = Object.assign(S.fills || {}, { [e.target.dataset.fill]: e.target.value.slice(1).toUpperCase() });
     setFills(); save(); render();
