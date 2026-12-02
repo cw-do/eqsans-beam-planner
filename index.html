@@ -822,13 +822,22 @@ $('#loadRef').addEventListener('click', () => {
    prefer a start without a weekend SE change or a short Friday start. */
 $('#autoBtn').addEventListener('click', () => {
   const order = ['carryover', 'general', 'collab', 'dt'];
-  const todo = cards.filter(c => order.includes(c.cat) && S.placements[c.id] == null)
-    .sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat) || (a.rank ?? 1e9) - (b.rank ?? 1e9));
   const from = firstFullP + (Number(S.reserve) || 0), missed = [];
+  /* Date-restricted proposals go first, whatever their category (owner, 2026-12-02: 37797.1, "after 2/10"
+     unavailable, was left out because carry-overs had filled the days before 2/10). The tightest go first:
+     fewest possible start days on the current plan. */
+  const room = c => { let k = 0; for (let s = from; s < C.days.length; s++) if (!check(c, s).bad.length) k++; return k; };
+  const tight = {};
+  for (const c of cards) if (order.includes(c.cat) && S.placements[c.id] == null && parseUnavail(c.unavail).ranges.length) tight[c.id] = room(c);
+  const todo = cards.filter(c => order.includes(c.cat) && S.placements[c.id] == null)
+    .sort((a, b) => (a.id in tight ? 0 : 1) - (b.id in tight ? 0 : 1) || (tight[a.id] ?? 0) - (tight[b.id] ?? 0)
+      || order.indexOf(a.cat) - order.indexOf(b.cat) || (a.rank ?? 1e9) - (b.rank ?? 1e9));
   let n = 0;
   for (const c of todo) {
     let pick = null, beamStart = null, fallback = null;
-    for (let s = from; s < C.days.length; s++) {
+    // A date-restricted proposal with no room after the first week may use it (it shows the amber flag).
+    const start0 = c.id in tight && !room(c) ? firstFullP : from;
+    for (let s = start0; s < C.days.length; s++) {
       const r = check(c, s);
       if (r.bad.length) continue;
       if (fallback == null) fallback = s;
