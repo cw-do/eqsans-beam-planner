@@ -318,13 +318,22 @@ function showConflict() {
     <button class="btn" data-sync="mine">Keep mine and overwrite</button></div>`;
   p.hidden = false;
 }
+/* Who saves, recorded with each save. The LCs, plus G (Carrie Gao, scientific associate:
+   manages the schedule but is not a local contact, so G is not in LCS). */
+const PEOPLE = [['H', 'William Heller'], ['D', 'Changwoo Do'], ['N', 'Gergely Nagy'], ['G', 'Carrie Gao (schedule)']];
+function whoOptions() {
+  const list = PEOPLE.slice();
+  if (SYNC.who && !list.some(p => p[0] === SYNC.who)) list.push([SYNC.who, SYNC.who]);
+  return `<option value="">choose…</option>` + list.map(([v, n]) =>
+    `<option value="${esc(v)}"${v === SYNC.who ? ' selected' : ''}>${esc(v)} (${esc(n)})</option>`).join('');
+}
 function showSetup(msg) {
   const p = $('#syncPanel');
   p.innerHTML = `${msg ? `<p>${esc(msg)}</p>` : ''}
     <div class="edit" style="grid-template-columns:110px 1fr">
       <label for="sUrl">Sheet endpoint</label><input id="sUrl" value="${esc(SYNC.url)}" placeholder="https://script.google.com/macros/s/…/exec">
       <label for="sKey">Planner key</label><input id="sKey" type="password" value="${esc(SYNC.key)}" autocomplete="off">
-      <label for="sWho">Your initial</label><input id="sWho" value="${esc(SYNC.who)}" placeholder="H, D, N …" maxlength="12">
+      <label for="sWho">Your initial</label><select id="sWho">${whoOptions()}</select>
     </div>
     <div class="panel-actions"><button class="btn primary" data-sync="connect">Connect</button>
     ${syncOn() ? '<button class="btn" data-sync="disconnect">Work offline</button>' : ''}
