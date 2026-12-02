@@ -170,6 +170,7 @@ tr.ghost.g-first td.ipts { box-shadow: inset 0 2px 0 var(--teal); }
       <button class="btn" id="autoBtn" title="Places every unplaced card at the earliest free start: carry-over, then general users by BAC rank, then collaborative, then DT. Alternates are left out. Blocks you placed stay where they are.">Auto-allocate</button>
       <button class="btn primary" id="publishBtn" title="Writes the whole schedule (SNS calendar and blocks, with colours) into the tab of this cycle's name in the planner Google Sheet, starting at A1. Creates the tab if needed. Click twice to confirm.">Publish to sheet tab</button>
       <button class="btn" id="copyBlocks" title="Copies the whole schedule (SNS calendar and blocks, with colours and a header row) in the same columns as the screen. In an empty sheet tab, click cell A1 and paste (Ctrl+V). The small letters above the calendar are the columns it lands in.">Copy schedule (paste at A1)</button>
+      <button class="btn" id="copyCards" title="Copies the proposal list by category, in the layout of the old cycle tabs: General user, Collaborative, Carried over, DT / POP / mail-in, Alternate. Each section has a title row and the columns Rank, IPTS, PI, Days, Type, LC, Note, Instrument, Memo, Unavail Dates, SE. Placed proposals are coloured. Click a cell in the sheet and paste (Ctrl+V).">Copy proposal list</button>
       <button class="btn" id="exportBtn" title="Download this cycle's plan as a JSON file">Save to file</button>
       <button class="btn" id="importBtn" title="Load a plan saved with Save to file">Open file</button>
       <input type="file" id="importFile" accept=".json" hidden>
@@ -793,6 +794,44 @@ const toHTML = t => t.values.map((r, i) => r.map((v, k) => cellHTML(v, t.fills[i
 $('#copyBlocks').addEventListener('click', () => {
   const t = sheetTable();
   copyTable(toHTML(t), t.values, `Copied the ${C.name} schedule (${C.days.length} days). In an empty sheet tab, click cell A1 and paste (Ctrl+V).`);
+});
+/* The proposal list by category, in the layout the team kept beside each cycle's calendar (2026B tab, P9:Z71):
+   a coloured bold title row per section, a header row, one row per proposal, a blank row between sections.
+   Placed proposals get the category colour on IPTS..LC, as the old tabs did ("color them if scheduled").
+   Owner's request 2026-12-02; pasted by hand wherever he wants it. */
+const LIST_HEAD = ['Rank', 'IPTS', 'PI', 'Days', 'Type', 'LC', 'Note', 'Instrument', 'Memo', 'Unavail Dates', 'SE'];
+function prevCycle(name) {
+  const m = /^(\d{4})([AB])$/.exec(name);
+  return m ? (m[2] === 'B' ? m[1] + 'A' : (m[1] - 1) + 'B') : 'previous cycle';
+}
+function proposalList() {
+  const sections = [['general', `General user, ${C.name}`], ['collab', 'Collaborative'], ['carryover', `Carried over from ${prevCycle(C.name)}`],
+    ['dt', 'DT / POP / mail-in'], ['alternate', 'Alternate'], ['review', 'To classify']];
+  const W = LIST_HEAD.length, values = [], fills = [], bold = [];
+  const push = (v, f, b) => { values.push(v); fills.push(f); bold.push(b); };
+  for (const [cat, title] of sections) {
+    const list = sortedList(cat, cards.filter(c => c.cat === cat));
+    if (!list.length) continue;
+    if (values.length) push(new Array(W).fill(''), new Array(W).fill(''), false);
+    const fill = CAT_FILL[cat] === 'FFFFFF' ? '' : CAT_FILL[cat];
+    const tot = list.reduce((a, c) => a + (Number(c.days) || 0), 0);
+    push(['', title, '', tot, '', '', '', '', '', '', ''], ['', fill, fill, fill, fill, fill, '', '', '', '', ''], true);
+    push(LIST_HEAD.slice(), new Array(W).fill(''), true);
+    for (const c of list) {
+      const bg = S.placements[c.id] != null ? fill : '';
+      push([c.rank ?? '', c.ipts || c.label || '', c.pi || '', c.daysBlank ? '' : (c.days ?? ''), c.type || '', c.lc || '',
+            c.note || '', c.instruments || '', c.memo || '', c.unavail || '', c.se || ''],
+           ['', bg, bg, bg, bg, bg, '', '', '', '', ''], false);
+    }
+  }
+  return { values, fills, bold };
+}
+$('#copyCards').addEventListener('click', () => {
+  const t = proposalList();
+  const html = t.values.map((r, i) => r.map((v, k) => t.bold[i]
+    ? `<td style="font-weight:bold${t.fills[i][k] ? ';background-color:#' + t.fills[i][k] : ''}">${esc(v)}</td>` : cellHTML(v, t.fills[i][k])).join(''));
+  const n = t.values.filter((r, i) => !t.bold[i] && r.some(x => x !== '')).length;
+  copyTable(html, t.values, `Copied ${n} proposals of ${C.name} by category. Click the top-left cell where the list should go and paste (Ctrl+V).`);
 });
 let publishArmed = 0;
 $('#publishBtn').addEventListener('click', async () => {
