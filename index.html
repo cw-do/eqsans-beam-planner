@@ -118,6 +118,8 @@ tr.ghost.g-first td.ipts { box-shadow: inset 0 2px 0 var(--teal); }
 .tray h2 .sortsel { font: 12px var(--ui); color: var(--muted); border: 1px solid transparent; background: none; padding: 0 2px; cursor: pointer; }
 .tray h2 .sortsel:hover, .tray h2 .sortsel:focus { border-color: rgba(0,0,0,.25); color: var(--ink); }
 .tray h2 small { font: 12px var(--num); color: var(--muted); font-weight: 400; margin-left: auto; }
+.tray .removed { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 8px; font-size: 14px; color: var(--muted); }
+.tray .removed .muted { font-size: 12.5px; }
 .tools { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
 .tools input[type=search] { flex: 1; padding: 4px 7px; border: 1px solid var(--rule-strong); border-radius: 4px; background: var(--sheet); }
 .card { background: var(--sheet); border: 1px solid var(--rule); border-left: 6px solid var(--cat); border-radius: 3px; margin-bottom: 5px; padding: 5px 8px 5px 8px; cursor: grab; }
@@ -230,7 +232,7 @@ let C, S, cards, byId, firstFullP, selected = null, drag = null, filter = '', hi
 const openCards = new Set();   // cards whose Details / edit is open; kept across re-renders
 
 function stateKey() { return 'eqsans-planner:' + cycleName; }
-function blankState() { return { placements: {}, edits: {}, extras: [], away: {}, reserve: 7 }; }
+function blankState() { return { placements: {}, edits: {}, extras: [], away: {}, reserve: 7, removed: [] }; }
 function loadState() {
   try { return Object.assign(blankState(), JSON.parse(localStorage.getItem(stateKey()) || '{}')); }
   catch { return blankState(); }
@@ -361,8 +363,13 @@ function migrateIds() {
   }
   return moved;
 }
+let removedCards = [];
 function buildCards() {
-  cards = [...C.proposals, ...S.extras].map(p => Object.assign({}, p, S.edits[p.id] || {}));
+  /* Cards that came with the cycle (BAC workbook, carry-over rows) cannot be deleted from the data, so
+     "Remove card" lists their ids in S.removed, part of the saved plan; "Restore" takes them back. */
+  const gone = new Set(S.removed || []);
+  cards = [...C.proposals, ...S.extras].filter(p => !gone.has(p.id)).map(p => Object.assign({}, p, S.edits[p.id] || {}));
+  removedCards = C.proposals.filter(p => gone.has(p.id)).map(p => Object.assign({}, p, S.edits[p.id] || {}));
   byId = Object.fromEntries(cards.map(c => [c.id, c]));
 }
 /* Purple (I) shifts count as production, like green (owner, 2026-12-02). */
@@ -556,7 +563,8 @@ function cardHTML(c) {
         <label>Memo</label><textarea data-f="memo" placeholder="want after Feb18, prefers weekday start …">${esc(c.memo ?? '')}</textarea>
       </div>
       ${at != null ? '<button class="btn" data-unplace style="margin-top:5px">Remove from calendar</button>' : ''}
-      ${S.extras.some(x => x.id === c.id) ? '<button class="btn" data-delete style="margin-top:5px">Delete card</button>' : ''}
+      ${S.extras.some(x => x.id === c.id) ? '<button class="btn" data-delete style="margin-top:5px">Delete card</button>'
+        : '<button class="btn" data-remove style="margin-top:5px" title="Takes the card off the list and the calendar. It stays under Removed cards at the bottom, where Restore brings it back.">Remove card</button>'}
     </details>
   </div>`;
 }
@@ -598,6 +606,11 @@ function renderTray() {
         <option value="listed" ${so === 'listed' ? 'selected' : ''}>${cat === 'general' || cat === 'alternate' ? 'by BAC rank' : 'as listed'}</option>
         <option value="ipts" ${so === 'ipts' ? 'selected' : ''}>by IPTS number</option></select><small>${pl}/${tot} d</small></h2>`;
     html += sortedList(cat, list).filter(show).map(cardHTML).join('');
+  }
+  if (removedCards.length) {
+    html += `<h2>Removed cards<small>${removedCards.length}</small></h2>` + removedCards.map(c =>
+      `<div class="removed"><span><b>${esc(c.ipts || c.label || '')}</b> ${esc(c.pi || '')} <span class="muted">${esc(CAT_LABEL[c.cat] || c.cat)}, ${esc(c.days ?? '')} d</span></span>
+        <button class="btn" data-restore="${esc(c.id)}">Restore</button></div>`).join('');
   }
   const tray = $('#tray');
   const focusQ = document.activeElement && document.activeElement.id === 'q';
@@ -699,6 +712,7 @@ $('#grid').addEventListener('click', e => {
   selected = td ? td.dataset.id : null; render();
   if (selected) { const card = document.querySelector(`.card[data-id="${CSS.escape(selected)}"]`); if (card) card.scrollIntoView({ block: 'nearest' }); }
 });
+const byIdLabel = id => { const c = C.proposals.find(p => p.id === id) || {}; return [c.ipts, c.pi].filter(Boolean).join(' ') || id; };
 $('#tray').addEventListener('click', e => {
   const cardEl = e.target.closest('.card'); const id = cardEl && cardEl.dataset.id;
   const lc = e.target.closest('button[data-lc]');
@@ -707,6 +721,12 @@ $('#tray').addEventListener('click', e => {
   if (go) { selected = id; render(); document.querySelector(`tr[data-i="${go.dataset.goto}"]`).scrollIntoView({ block: 'center' }); return; }
   if (e.target.closest('[data-unplace]')) { unplace(id); return; }
   if (e.target.closest('[data-delete]')) { S.extras = S.extras.filter(x => x.id !== id); unplace(id); buildCards(); render(); return; }
+  if (e.target.closest('[data-remove]')) {
+    S.removed = [...new Set([...(S.removed || []), id])]; delete S.placements[id]; if (selected === id) selected = null;
+    save(); buildCards(); render(); toast(`Removed ${byIdLabel(id)}. Restore it from Removed cards at the bottom of the list.`); return;
+  }
+  const rs = e.target.closest('[data-restore]');
+  if (rs) { S.removed = (S.removed || []).filter(x => x !== rs.dataset.restore); save(); buildCards(); render(); return; }
   // A single click anywhere else on a card opens or closes its Details / edit. Clicks on the
   // panel's own fields, on buttons and on the summary line (which toggles by itself) are left alone,
   // and so is a click that ends a text selection.
