@@ -560,12 +560,12 @@ function cardHTML(c) {
     </details>
   </div>`;
 }
-/* Card order inside each tray section: as listed (BAC rank, or the order cards were added) or by IPTS number.
+/* Card order inside each tray section: by IPTS number (the default, owner 2026-12-03) or as listed (BAC rank, or the order added).
    A view preference of this browser, kept per section, not part of the plan (owner, 2026-12-02). */
 const traySort = JSON.parse(localStorage.getItem('eqsans-planner:sort') || '{}');
 const iptsNum = c => { const v = parseFloat(String(c.ipts || '').replace(/[^0-9.]/g, '')); return isNaN(v) ? Infinity : v; };
 function sortedList(cat, list) {
-  return traySort[cat] === 'ipts' ? list.slice().sort((a, b) => iptsNum(a) - iptsNum(b)) : list;
+  return (traySort[cat] || 'ipts') === 'ipts' ? list.slice().sort((a, b) => iptsNum(a) - iptsNum(b)) : list;
 }
 function renderTray() {
   const q = filter.toLowerCase();
@@ -592,7 +592,7 @@ function renderTray() {
     if (!list.length && cat !== 'other') continue;
     const tot = list.reduce((a, c) => a + (Number(c.days) || 0), 0);
     const pl = list.filter(c => S.placements[c.id] != null).reduce((a, c) => a + (Number(c.days) || 0), 0);
-    const so = traySort[cat] || 'listed';
+    const so = traySort[cat] || 'ipts';
     html += `<h2><input type="color" class="sw" data-fill="${cat}" value="#${CAT_FILL[cat]}" title="Change the colour this category gets in the sheet">${CAT_LABEL[cat]}
       <select class="sortsel" data-sort="${cat}" title="Order of the cards in this section">
         <option value="listed" ${so === 'listed' ? 'selected' : ''}>${cat === 'general' || cat === 'alternate' ? 'by BAC rank' : 'as listed'}</option>
